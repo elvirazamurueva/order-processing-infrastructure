@@ -78,11 +78,11 @@
   появится сборка фронтенда.
 - **Продление сертификата Let's Encrypt.** Настроено на VPS через cron:
   ```
-  17 3 * * * /var/www/<project>/scripts/renew-cert.sh >> /var/log/order-processing-cert-renew.log 2>&1
+  17 3 * * * root cd /opt/order-processing && bash /opt/order-processing/scripts/renew-cert.sh >> /var/log/order-processing-cert-renew.log 2>&1
   ```
   Ежедневный запуск в 03:17 по времени сервера. Скрипт проверяет, действительно ли
   сертификат обновился, и только в этом случае перезагружает Nginx и перезапускает Registry.
   Настройка cron выполняется вручную на VPS (не клонируется из репозитория автоматически).
-  Убедитесь, что порт 443 открыт для работы ACME challenge и получения сертификатов.
+  Убедитесь, что порт 80 открыт для работы ACME challenge (HTTP-01) и получения сертификатов.
 - **Домен.** Настроен DuckDNS для динамического IP. HTTPS Let's Encrypt и автоматическое
   продление сертификатов уже работают.
