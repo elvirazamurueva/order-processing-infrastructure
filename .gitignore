@@ -1,0 +1,57 @@
+# =============================================================================
+# .gitignore — инфраструктура проекта
+# =============================================================================
+
+# --- Секреты и окружение ---
+.env
+.env.*
+!.env.example
+
+# --- Docker Registry auth / TLS (общий сертификат сайта + Registry в ./nginx/certs) ---
+auth/
+nginx/certs/*.pem
+nginx/certs/*.key
+nginx/certs/*.crt
+nginx/certs/*.csr
+nginx/certs/*.conf      # локальные override, если появятся
+letsencrypt/            # каталог certbot на хосте (если используется bind-mount)
+
+# --- Сгенерированные nginx конфиги из шаблонов (envsubst результат) ---
+nginx/templates/*/default.conf
+!nginx/templates/*/default.conf.template
+
+# --- Данные Docker volumes (если кто-то смонтирует локально) ---
+data/
+postgres_data/
+registry_data/
+pgadmin_data/
+
+# --- Логи и временные файлы ---
+*.log
+logs/
+tmp/
+temp/
+*.tmp
+
+# --- ОС / редакторы ---
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# --- Nginx runtime (опциональные локальные override) ---
+nginx/certs/
+*.pem
+*.key
+*.crt
+
+# --- Python/Node артефакты (на будущее, если появится Backend/Frontend) ---
+__pycache__/
+*.pyc
+.venv/
+venv/
+node_modules/
+dist/
+build/

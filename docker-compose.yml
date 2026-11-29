@@ -1,0 +1,260 @@
+# ============================================================================
+# Инфраструктура проекта (подготовка к развёртыванию на VPS)
+# ----------------------------------------------------------------------------
+# Все секреты и адреса берутся из файла .env (см. .env.example).
+# В конфигурационных файлах реальные значения НЕ хранятся.
+#
+# Сетевая модель:
+#   - Одна общая внутренняя сеть app-network.
+#   - Наружу (на хост/VPS) публикуются ТОЛЬКО:
+#       * 80, 443  — Nginx (точка входа: Frontend, Backend-proxy, pgAdmin);
+#       * 5000     — Registry (нужен для внешнего `docker login`/push по HTTPS).
+#   - PostgreSQL и pgAdmin наружу НЕ публикуются — доступны только внутри сети.
+#
+# Домены:
+#   - Сайт и Registry используют ОДИН домен ${DOMAIN} (например, zhil-byl-ty.duckdns.org).
+#     Отдельный домен/поддомен для Registry НЕ требуется.
+#   - Сайт:     https://${DOMAIN}/        (порт 443)
+#   - Registry: https://${DOMAIN}:${REGISTRY_PORT}/  (порт 5000)
+#   - TLS-сертификат ОДИН на домен (Let's Encrypt выдаёт сертификат для домена,
+#     порт в сертификате не участвует). Его используют и nginx, и registry.
+#
+# Первый запуск (до получения сертификата):
+#   1) NGINX_CONF_PROFILE=bootstrap  -> Nginx стартует только на HTTP (:80),
+#      без TLS (иначе образ nginx падает на отсутствующем ssl_certificate).
+#   2) ./scripts/get-cert.sh         -> certbot выпускает сертификат через общий
+#      volume certbot_webroot; файлы кладутся в ./nginx/certs/.
+#   3) NGINX_CONF_PROFILE=production -> docker compose up -d --force-recreate nginx registry
+# ============================================================================
+
+name: vph04-orders-site
+
+networks:
+  app-network:
+    driver: bridge
+
+volumes:
+  postgres_data:   # постоянные данные базы PostgreSQL
+  registry_data:   # постоянные данные локального Docker Registry
+  pgadmin_data:    # настройки/серверы pgAdmin
+  certbot_webroot: # webroot для HTTP-01 challenge Let's Encrypt (общий volume nginx <-> certbot)
+  certbot_data:    # состояние certbot: аккаунт, live-сертификаты, конфиг продления
+
+services:
+
+  # --------------------------------------------------------------------------
+  # Nginx — основной веб-сервер и точка входа.
+  # Раздаёт будущий Frontend, проксирует /api/ на Backend и /pgadmin/ на pgAdmin.
+  #
+  # ВАЖНО: первый запуск выполняется в bootstrap-режиме (NGINX_CONF_PROFILE=bootstrap,
+  # только HTTP, без TLS). Это позволяет Nginx стартовать до получения сертификата.
+  # После выпуска сертификата в ./nginx/certs/ переключите NGINX_CONF_PROFILE=production
+  # в .env и выполните: docker compose up -d --force-recreate nginx
+  #
+  # Конфигурация берётся из ./nginx/templates/${NGINX_CONF_PROFILE}/
+  # (envsubst-шаблон официального образа).
+  # --------------------------------------------------------------------------
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: vph04-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      # Подставляются в шаблон конфигурации при старте контейнера.
+      DOMAIN: ${DOMAIN}
+      TLS_CRT: ${TLS_CRT}
+      TLS_KEY: ${TLS_KEY}
+      # Подставлять ТОЛЬКО эти переменные, не трогая runtime-переменные nginx
+      # ($host, $uri, $scheme, ...).
+      NGINX_ENVSUBST_FILTER: "DOMAIN|TLS"
+    volumes:
+      # Выбор профиля конфигурации: bootstrap (HTTP-only) или production (HTTPS).
+      - ./nginx/templates/${NGINX_CONF_PROFILE:-bootstrap}:/etc/nginx/templates:ro
+      - ./nginx/certs:/etc/nginx/certs:ro        # TLS-сертификат домена
+      - certbot_webroot:/var/www/certbot:rw      # webroot для Let's Encrypt HTTP-01 challenge
+      # - ./frontend/dist:/usr/share/nginx/html:ro  # сборка Frontend'а (появится позже)
+    networks:
+      - app-network
+    labels:
+      # Watchtower будет обновлять только помеченные контейнеры.
+      com.centurylinklabs.watchtower.enable: "true"
+
+  # --------------------------------------------------------------------------
+  # PostgreSQL — база данных.
+  # Порт наружу НЕ публикуется: доступна только контейнерам внутри app-network
+  # по адресу postgres:5432. Данные сохраняются в volume postgres_data.
+  # --------------------------------------------------------------------------
+  postgres:
+    image: postgres:16-alpine
+    container_name: vph04-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - app-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # --------------------------------------------------------------------------
+  # pgAdmin — веб-интерфейс для PostgreSQL.
+  # Порт наружу НЕ публикуется — доступ только через Nginx (путь /pgadmin/).
+  # Подключён к той же внутренней сети app-network.
+  # --------------------------------------------------------------------------
+  pgadmin:
+    image: dpage/pgadmin4:8
+    container_name: vph04-pgadmin
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD}
+      PGADMIN_CONFIG_SERVER_MODE: "True"
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
+      # КРИТИЧНО для работы за reverse-proxy по пути /pgadmin/ (см. pgAdmin docs):
+      # Gunicorn-переменная, задающая внешний подпуть приложения. Согласно
+      # документации pgAdmin "Reverse Proxying" именно SCRIPT_NAME управляет
+      # генерацией относительных URL при размещении в подобкаталоге. Значение
+      # должно совпадать с location в Nginx и с заголовком X-Script-Name.
+      SCRIPT_NAME: "/pgadmin"
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+    networks:
+      - app-network
+    depends_on:
+      - postgres
+    labels:
+      com.centurylinklabs.watchtower.enable: "true"
+
+  # --------------------------------------------------------------------------
+  # Watchtower — автоматическое обновление образов контейнеров.
+  # Монтирует docker.sock только на чтение. Обновляет контейнеры, помеченные
+  # лейблом com.centurylinklabs.watchtower.enable=true (см. nginx, pgadmin).
+  #
+  # ВЫБОР ОБРАЗА (подтверждено на дату подготовки инфраструктуры):
+  #   - Оригинальный проект containrrr/watchtower АРХИВИРОВАН (releases stopped,
+  #     последняя версия v1.7.1; репозиторий переведён в archived сообществом).
+  #     Поэтому ghcr.io/containrrr/watchtower НЕ является поддерживаемым образом,
+  #     и использовать его как «актуальный» было бы некорректно.
+  #   - Используется активно поддерживаемый community-форк: nickfedor/watchtower
+  #     (github.com/nicholas-fedor/watchtower, документация watchtower.nickfedor.com).
+  #     На момент подготовки форк регулярно релизится (линейка 1.24.x), образ
+  #     публикуется на Docker Hub с многоархитектурными тегами. Полностью
+  #     совместим с оригиналом по переменным (WATCHTOWER_*) и лейблам
+  #     (com.centurylinklabs.watchtower.enable), что проверено по документации.
+  #   - Тег фиксирован на последней подтверждённой стабильной версии вместо
+  #     :latest — обновляйте осознанно. ПЕРЕД ЗАПУСКОМ ещё раз сверьте актуальную
+  #     версию на https://hub.docker.com/r/nickfedor/watchtower/tags .
+  # --------------------------------------------------------------------------
+  watchtower:
+    image: nickfedor/watchtower:1.24.2
+    container_name: vph04-watchtower
+    restart: unless-stopped
+    environment:
+      WATCHTOWER_POLL_INTERVAL: ${WATCHTOWER_POLL_INTERVAL}
+      WATCHTOWER_CLEANUP: "true"
+      WATCHTOWER_LABEL_ENABLE: "true"   # трогать только помеченные контейнеры
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - app-network
+
+  # --------------------------------------------------------------------------
+  # Certbot — выпуск и продление TLS-сертификатов Let's Encrypt.
+  # Профиль "certbot": сервис НЕ стартует при обычном `docker compose up`,
+  # а запускается точечно скриптами ./scripts/get-cert.sh и ./scripts/renew-cert.sh.
+  #
+  # Работает с ТЕМ ЖЕ named volume certbot_webroot, что и Nginx: certbot пишет
+  # ACME-токены внутрь volume, Nginx их раздаёт. Доступ к содержимому volume
+  # с хоста не требуется и не используется.
+  #   certbot_data      -> /etc/letsencrypt  (аккаунт, live/, renewal configs)
+  #   ./nginx/certs     -> /nginx-certs      (rw: сюда deploy-hook кладёт
+  #                        финальные fullchain.pem/privkey.pem для nginx/registry)
+  #   ./ (проект)       -> /project          (для чтения DOMAIN из .env в hook)
+  #
+  # ВАЖНО: у сервиса намеренно НЕТ переопределённого entrypoint/cmd с циклом.
+  # Используется стандартная точка входа образа certbot/certbot (бинарь certbot),
+  # поэтому `docker compose run --rm certbot certonly ...` и `... renew` выполняют
+  # ровно переданную команду и завершаются. Продление по расписанию делает скрипт
+  # ./scripts/renew-cert.sh на хосте (cron/timer), а не долгоживущий контейнер.
+  # --------------------------------------------------------------------------
+  certbot:
+    image: certbot/certbot:latest
+    container_name: vph04-certbot
+    profiles: ["certbot"]        # запуск только явно: docker compose run --rm certbot ...
+    volumes:
+      - certbot_webroot:/var/www/certbot
+      - certbot_data:/etc/letsencrypt
+      - ./nginx/certs:/nginx-certs
+      - ./:/project:ro
+    networks:
+      - app-network
+
+  # --------------------------------------------------------------------------
+  # Registry — локальный реестр Docker-образов.
+  # Принимает образы, отправляемые с рабочего компьютера (`docker push`).
+  # Авторизация: docker login по htpasswd. Передача ТОЛЬКО по HTTPS (TLS),
+  # открытый HTTP для учётных данных и образов не используется.
+  # Порт ${REGISTRY_PORT} публикуется намеренно — он нужен для внешнего
+  # docker login/push. Домен тот же, что у сайта (${DOMAIN}), но другой порт:
+  # адрес реестра будет https://${DOMAIN}:${REGISTRY_PORT}. Поэтому Registry
+  # использует TLS-сертификат того же домена (каталог ./nginx/certs) —
+  # Let's Encrypt выдаёт сертификат для домена независимо от порта.
+  # --------------------------------------------------------------------------
+  registry:
+    image: registry:2
+    container_name: vph04-registry
+    restart: unless-stopped
+    ports:
+      - "${REGISTRY_PORT}:5000"
+    environment:
+      REGISTRY_AUTH: htpasswd
+      REGISTRY_AUTH_HTPASSWD_REALM: "Registry Realm"
+      REGISTRY_AUTH_HTPASSWD_PATH: /auth/htpasswd
+      REGISTRY_HTTP_TLS_CERTIFICATE: /certs/site/fullchain.pem
+      REGISTRY_HTTP_TLS_KEY: /certs/site/privkey.pem
+    volumes:
+      - registry_data:/var/lib/registry
+      - ./auth:/auth:ro                 # файл htpasswd (вне git, см. .gitignore)
+      - ./nginx/certs:/certs/site:ro    # TLS-сертификат домена ${DOMAIN} (общий с сайтом)
+    networks:
+      - app-network
+
+  # ==========================================================================
+  # BACKEND — будет создан на следующем этапе. Сейчас НЕ создаётся и НЕ запускается.
+  # --------------------------------------------------------------------------
+  # Код будущего Backend'а будет находиться в каталоге ./backend
+  # (исходники + Dockerfile внутри ./backend).
+  # После добавления кода — снять комментарий ниже. Сервис будет доступен
+  # внутри сети по адресу http://backend:8000, наружу идёт только через Nginx (/api/).
+  #
+  # МАРШРУТИЗАЦИЯ /api/: Nginx делает proxy_pass на http://backend:8000/ (с завершающим /)
+  # — префикс /api/ СРЕЗАЕТСЯ. Клиент запрашивает /api/orders, Backend получает /orders.
+  # Поэтому внутри Backend НЕ нужно вешать глобальный префикс /api на роуты.
+  # Если будущий Backend всё-таки будет ожидать префикс /api, нужно убрать слэш
+  # в proxy_pass: `proxy_pass http://backend:8000;` (см. комментарий в nginx шаблоне).
+  # ==========================================================================
+  #  backend:
+  #    build:
+  #      context: ./backend          # <-- здесь будет код Backend'а
+  #      dockerfile: Dockerfile
+  #    image: ${DOMAIN}:${REGISTRY_PORT}/backend:latest
+  #    container_name: vph04-backend
+  #    restart: unless-stopped
+  #    environment:
+  #      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+  #    networks:
+  #      - app-network
+  #    depends_on:
+  #      postgres:
+  #        condition: service_healthy
+  #    labels:
+  #      com.centurylinklabs.watchtower.enable: "true"

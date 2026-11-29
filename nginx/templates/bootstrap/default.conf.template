@@ -1,0 +1,35 @@
+# ============================================================================
+# BOOTSTRAP-конфигурация Nginx (только HTTP, без TLS).
+# ----------------------------------------------------------------------------
+# Назначение: позволить инфраструктуре ЗАПУСТИТЬСЯ до получения сертификата.
+# Официальный образ nginx падает на старте, если в конфиге объявлен listen 443
+# с ssl_certificate, указывающим на несуществующий файл. Поэтому первый запуск
+# делается этим конфигом, а после выпуска сертификатов NGINX_CONF_PROFILE
+# переключается на production.
+#
+# В этом режиме доступны ТОЛЬКО:
+#   - /.well-known/acme-challenge/  (HTTP-01 проверка Let's Encrypt);
+#   - заглушка вместо сайта/pgAdmin/API (чтобы ничто не ходило по открытому HTTP
+#     с учётными данными).
+# ============================================================================
+
+server {
+    listen 80 default_server;
+    server_name ${DOMAIN};
+
+    # Webroot для HTTP-01 challenge. Тот же volume certbot_webroot,
+    # который смонтирован в контейнер certbot (см. docker-compose.yml).
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+        default_type "text/plain";
+        try_files $uri =404;
+    }
+
+    # Всё остальное — закрыто до появления HTTPS.
+    # НЕ проксируем pgAdmin и не обслуживаем статику по HTTP: учётные данные
+    # по открытому HTTP передаваться не должны. Возвращаем 503 с подсказкой.
+    location / {
+        default_type "text/plain; charset=utf-8";
+        return 503 "Bootstrap mode: HTTPS is not configured yet.\nIssue the certificate (./scripts/get-cert.sh), then set NGINX_CONF_PROFILE=production in .env and recreate the nginx container.\n";
+    }
+}
