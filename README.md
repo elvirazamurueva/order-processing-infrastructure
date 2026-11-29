@@ -72,7 +72,7 @@
 
 6. **Доступ к Registry** (с рабочего компьютера)
    ```bash
-   docker login ${DOMAIN}:5000                 # учётные данные из ./auth/htpasswd
+   docker login ${DOMAIN}:5000                 # логин и пароль — те же, что заданы при создании auth/htpasswd
    docker tag my-app ${DOMAIN}:5000/my-app:latest
    docker push ${DOMAIN}:5000/my-app:latest
    ```
