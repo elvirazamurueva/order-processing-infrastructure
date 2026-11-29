@@ -37,13 +37,24 @@
    ```
    Убедитесь, что DNS A-запись `${DOMAIN}` указывает на IP VPS, а порты 80/443/5000 открыты.
 
-2. **Bootstrap-режим** (Nginx без TLS, чтобы прошёл ACME challenge)
+2. **Создание файла авторизации Docker Registry**
+   Registry использует htpasswd-авторизацию. Файл создаётся **до** запуска контейнера:
+   ```bash
+   mkdir -p auth
+   docker run --rm httpd:2.4-alpine htpasswd -Bbn 'ЛОГИН' 'ПАРОЛЬ' > auth/htpasswd
+   chmod 600 auth/htpasswd
+   ```
+   - `ЛОГИН` и `ПАРОЛЬ` задаются пользователем.
+   - `htpasswd` сохраняет в файл хэш пароля (bcrypt), а не пароль в открытом виде.
+   - Файл `auth/htpasswd` должен существовать до первого `docker compose up registry`.
+
+3. **Bootstrap-режим** (Nginx без TLS, чтобы прошёл ACME challenge)
    В `.env`: `NGINX_CONF_PROFILE=bootstrap`. Запустить nginx и БД:
    ```bash
    docker compose up -d nginx postgres pgadmin
    ```
 
-3. **Выпуск сертификата Let's Encrypt**
+4. **Выпуск сертификата Let's Encrypt**
    ```bash
    chmod +x scripts/*.sh
    ./scripts/get-cert.sh
@@ -52,14 +63,14 @@
    готовые файлы кладутся в `./nginx/certs/fullchain.pem` и `privkey.pem`.
    Никакого ручного копирования или доступа к содержимому volume с хоста не требуется.
 
-4. **Переход в production (HTTPS)**
+5. **Переход в production (HTTPS)**
    В `.env`: `NGINX_CONF_PROFILE=production`. Пересоздать nginx и поднять registry:
    ```bash
    docker compose up -d --force-recreate nginx registry
    docker compose up -d watchtower
    ```
 
-5. **Доступ к Registry** (с рабочего компьютера)
+6. **Доступ к Registry** (с рабочего компьютера)
    ```bash
    docker login ${DOMAIN}:5000                 # учётные данные из ./auth/htpasswd
    docker tag my-app ${DOMAIN}:5000/my-app:latest
@@ -68,14 +79,14 @@
 
 ## Примечания
 
-- **Watchtower.** Оригинальный `containrrr/watchtower` архивирован; используется активно
-  поддерживаемый форк `nickfedor/watchtower` (совместим по переменным `WATCHTOWER_*` и
-  лейблам). Перед запуском сверьте актуальную версию тега на Docker Hub.
-- **Backend ещё не создан.** Сейчас это закомментированный пример в `docker-compose.yml`.
-  Nginx проксирует `/api/` со **срезанием** префикса `/api/` (клиент `/api/orders` →
-  backend получает `/orders`). Код будущего Backend'а — в каталоге `./backend`.
-- **Frontend ещё не создан.** Раскомментируйте volume `./frontend/dist` у nginx, когда
-  появится сборка фронтенда.
+- **Watchtower.** Оригинальный `containrrr/watchtower` архивирован (последний релиз v1.7.1).
+  Используется форк `nickfedor/watchtower`, версия `1.24.2` (Docker Hub). Совместим
+  с оригиналом по переменным `WATCHTOWER_*` и лейблам `com.centurylinklabs.watchtower.enable`.
+  Перед обновлением версии сверяйте актуальные релизы на https://hub.docker.com/r/nickfedor/watchtower/tags .
+- **Frontend и Backend.** Пока не развёрнуты. Nginx подготовлен для их будущего
+  подключения: проксирует `/api/` на `backend:8000` (префикс срезается, код в `./backend`)
+  и раздаёт статику из `./frontend/dist`. Раскомментируйте сервис `backend` в
+  `docker-compose.yml` и volume фронтенда у nginx после появления кода.
 - **Продление сертификата Let's Encrypt.** Настроено на VPS через cron:
   ```
   17 3 * * * root cd /opt/order-processing && bash /opt/order-processing/scripts/renew-cert.sh >> /var/log/order-processing-cert-renew.log 2>&1
