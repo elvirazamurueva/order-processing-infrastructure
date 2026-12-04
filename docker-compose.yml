@@ -74,7 +74,7 @@ services:
       - ./nginx/templates/${NGINX_CONF_PROFILE:-bootstrap}:/etc/nginx/templates:ro
       - ./nginx/certs:/etc/nginx/certs:ro        # TLS-сертификат домена
       - certbot_webroot:/var/www/certbot:rw      # webroot для Let's Encrypt HTTP-01 challenge
-      # - ./frontend/dist:/usr/share/nginx/html:ro  # сборка Frontend'а (появится позже)
+      - ./frontend/dist:/usr/share/nginx/html:ro  # production-сборка Frontend'а (npm run build)
     networks:
       - app-network
     labels:
@@ -229,32 +229,34 @@ services:
       - app-network
 
   # ==========================================================================
-  # BACKEND — будет создан на следующем этапе. Сейчас НЕ создаётся и НЕ запускается.
+  # BACKEND — FastAPI-приложение (код в ./backend).
   # --------------------------------------------------------------------------
-  # Код будущего Backend'а будет находиться в каталоге ./backend
-  # (исходники + Dockerfile внутри ./backend).
-  # После добавления кода — снять комментарий ниже. Сервис будет доступен
-  # внутри сети по адресу http://backend:8000, наружу идёт только через Nginx (/api/).
+  # Сервис доступен внутри сети по адресу http://backend:8000,
+  # наружу идёт только через Nginx (/api/).
   #
   # МАРШРУТИЗАЦИЯ /api/: Nginx делает proxy_pass на http://backend:8000/ (с завершающим /)
   # — префикс /api/ СРЕЗАЕТСЯ. Клиент запрашивает /api/orders, Backend получает /orders.
-  # Поэтому внутри Backend НЕ нужно вешать глобальный префикс /api на роуты.
-  # Если будущий Backend всё-таки будет ожидать префикс /api, нужно убрать слэш
-  # в proxy_pass: `proxy_pass http://backend:8000;` (см. комментарий в nginx шаблоне).
+  # Внутри Backend маршруты объявлены с префиксом /api, поэтому при proxy_pass
+  # БЕЗ завершающего слэша путь передаётся целиком: proxy_pass http://backend:8000;
   # ==========================================================================
-  #  backend:
-  #    build:
-  #      context: ./backend          # <-- здесь будет код Backend'а
-  #      dockerfile: Dockerfile
-  #    image: ${DOMAIN}:${REGISTRY_PORT}/backend:latest
-  #    container_name: vph04-backend
-  #    restart: unless-stopped
-  #    environment:
-  #      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
-  #    networks:
-  #      - app-network
-  #    depends_on:
-  #      postgres:
-  #        condition: service_healthy
-  #    labels:
-  #      com.centurylinklabs.watchtower.enable: "true"
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: ${DOMAIN}:${REGISTRY_PORT}/backend:latest
+    container_name: vph04-backend
+    restart: unless-stopped
+    ports:
+      # Публикация ТОЛЬКО на loopback (127.0.0.1) — доступен лишь с самого хоста,
+      # наружу (внешним интерфейсам) порт НЕ открыт. Внутренний порт контейнера
+      # остаётся 8000 (uvicorn). Нужно для локальной разработки/отладки Swagger.
+      - "127.0.0.1:8001:8000"
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    networks:
+      - app-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+    labels:
+      com.centurylinklabs.watchtower.enable: "true"

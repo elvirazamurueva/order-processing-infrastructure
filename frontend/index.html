@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Обработка заказов — Оформите заявку</title>
+    <meta
+      name="description"
+      content="Сайт для обработки заказов от покупателей. Оставьте заявку на интересующую услугу."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Nunito:wght@300;400;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <!-- ================================================================== -->
+    <!-- Клиентская страница (/)                                             -->
+    <!-- ================================================================== -->
+    <div id="page-client">
+      <!-- Шапка сайта -->
+      <header class="site-header">
+        <div class="container header-inner">
+          <div class="logo">Заказы</div>
+          <nav class="nav">
+            <a href="#services">Услуги</a>
+            <a href="#order" class="nav-cta">Оставить заявку</a>
+          </nav>
+        </div>
+      </header>
+
+      <!-- Hero -->
+      <section class="hero">
+        <div class="container">
+          <h1 class="hero-title">Оставьте заявку — мы свяжемся с вами</h1>
+          <p class="hero-subtitle">
+            Быстрая обработка заказов, прозрачные цены и внимательный сервис.
+          </p>
+          <a href="#order" class="btn btn-primary">Оформить заявку</a>
+        </div>
+      </section>
+
+      <!-- Услуги (подгружаются из Backend) -->
+      <section id="services" class="services">
+        <div class="container">
+          <h2 class="section-title">Наши услуги</h2>
+          <div id="services-list" class="services-grid" aria-live="polite">
+            <div class="loading">Загрузка услуг…</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Форма заявки -->
+      <section id="order" class="order">
+        <div class="container narrow">
+          <h2 class="section-title">Форма заявки</h2>
+
+          <div id="form-success" class="alert alert-success" hidden>
+            Заявка отправлена!
+          </div>
+          <div id="form-error" class="alert alert-error" hidden></div>
+
+          <form id="order-form" class="form" novalidate>
+            <div class="field">
+              <label for="client_name">Имя</label>
+              <input
+                type="text"
+                id="client_name"
+                name="client_name"
+                required
+                maxlength="100"
+                placeholder="Как к вам обращаться"
+              />
+            </div>
+
+            <div class="field-row">
+              <div class="field">
+                <label for="client_surname">
+                  Фамилия <span class="muted">(необязательно)</span>
+                </label>
+                <input
+                  type="text"
+                  id="client_surname"
+                  name="client_surname"
+                  maxlength="100"
+                  placeholder="Иванов"
+                />
+              </div>
+
+              <div class="field">
+                <label for="client_patronymic">
+                  Отчество <span class="muted">(необязательно)</span>
+                </label>
+                <input
+                  type="text"
+                  id="client_patronymic"
+                  name="client_patronymic"
+                  maxlength="100"
+                  placeholder="Иванович"
+                />
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="client_email">Email</label>
+              <input
+                type="email"
+                id="client_email"
+                name="client_email"
+                required
+                maxlength="150"
+                placeholder="you@example.com"
+              />
+            </div>
+
+            <div class="field">
+              <label for="client_phone">
+                Телефон <span class="muted">(необязательно)</span>
+              </label>
+              <input
+                type="tel"
+                id="client_phone"
+                name="client_phone"
+                maxlength="30"
+                placeholder="+7 999 000-00-00"
+              />
+            </div>
+
+            <div class="field-row">
+              <div class="field">
+                <label for="company_name">
+                  Название компании <span class="muted">(необязательно)</span>
+                </label>
+                <input
+                  type="text"
+                  id="company_name"
+                  name="company_name"
+                  maxlength="150"
+                  placeholder="ООО «Компания»"
+                />
+              </div>
+
+              <div class="field">
+                <label for="business_niche">
+                  Ниша бизнеса <span class="muted">(необязательно)</span>
+                </label>
+                <input
+                  type="text"
+                  id="business_niche"
+                  name="business_niche"
+                  maxlength="150"
+                  placeholder="Например, розница, IT, производство"
+                />
+              </div>
+            </div>
+
+            <div class="field-row">
+              <div class="field">
+                <label for="company_size">
+                  Размер компании <span class="muted">(необязательно)</span>
+                </label>
+                <select id="company_size" name="company_size">
+                  <option value="">— выберите —</option>
+                  <option value="1-10">1–10 сотрудников</option>
+                  <option value="11-50">11–50 сотрудников</option>
+                  <option value="51-200">51–200 сотрудников</option>
+                  <option value="201+">Более 200 сотрудников</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label for="client_role">
+                  Ваша роль <span class="muted">(необязательно)</span>
+                </label>
+                <select id="client_role" name="client_role">
+                  <option value="">— выберите —</option>
+                  <option value="employee">Сотрудник</option>
+                  <option value="manager">Руководитель</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="product_type">Услуга</label>
+              <select id="product_type" name="product_type" required>
+                <option value="">— выберите услугу —</option>
+              </select>
+              <p id="services-empty" class="hint" hidden>
+                Список услуг пока пуст. Попробуйте обновить страницу позже.
+              </p>
+            </div>
+
+            <div class="field">
+              <label for="task_volume">
+                Объём задачи <span class="muted">(необязательно)</span>
+              </label>
+              <textarea
+                id="task_volume"
+                name="task_volume"
+                rows="3"
+                placeholder="Опишите масштаб и детали задачи"
+              ></textarea>
+            </div>
+
+            <div class="field">
+              <label for="budget">
+                Бюджет: <span id="budget-value" class="budget-value"></span>
+              </label>
+              <input
+                type="range"
+                id="budget"
+                name="budget"
+                min="0"
+                max="1000000"
+                step="10000"
+                value="100000"
+                class="range"
+              />
+              <input type="hidden" id="budget_provided" value="0" />
+              <div class="range-scale">
+                <span>0 ₽</span>
+                <span>1 000 000 ₽</span>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="desired_deadline">
+                Желаемый срок выполнения <span class="muted">(необязательно)</span>
+              </label>
+              <input
+                type="text"
+                id="desired_deadline"
+                name="desired_deadline"
+                maxlength="100"
+                placeholder="Например, до конца месяца"
+              />
+            </div>
+
+            <div class="field-row">
+              <div class="field">
+                <label for="preferred_contact_method">
+                  Способ связи <span class="muted">(необязательно)</span>
+                </label>
+                <select id="preferred_contact_method" name="preferred_contact_method">
+                  <option value="">— выберите —</option>
+                  <option value="phone">Телефонный звонок</option>
+                  <option value="email">Email</option>
+                  <option value="messenger">Мессенджер</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label for="preferred_contact_time">
+                  Удобное время для связи <span class="muted">(необязательно)</span>
+                </label>
+                <input
+                  type="text"
+                  id="preferred_contact_time"
+                  name="preferred_contact_time"
+                  maxlength="100"
+                  placeholder="Например, будни 10:00–18:00"
+                />
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="message">
+                Сообщение <span class="muted">(необязательно)</span>
+              </label>
+              <textarea
+                id="message"
+                name="message"
+                rows="4"
+                placeholder="Кратко опишите вашу задачу"
+              ></textarea>
+            </div>
+
+            <button type="submit" class="btn btn-primary btn-block" id="submit-btn">
+              Отправить заявку
+            </button>
+          </form>
+        </div>
+      </section>
+
+      <!-- Подвал -->
+      <footer class="site-footer">
+        <div class="container">
+          <p>© <span id="year"></span> Все права защищены.</p>
+        </div>
+      </footer>
+    </div>
+
+    <!-- ================================================================== -->
+    <!-- Админ-панель (/admin) — скрыта на клиентской странице              -->
+    <!-- ================================================================== -->
+    <div id="page-admin" hidden>
+      <header class="site-header">
+        <div class="container header-inner">
+          <div class="logo">Панель управления</div>
+          <nav class="nav">
+            <a href="/">Клиентская страница</a>
+          </nav>
+        </div>
+      </header>
+
+      <main class="admin-main">
+        <div class="container">
+          <h1 class="section-title">Управление услугами</h1>
+
+          <div id="admin-alert" class="alert" hidden></div>
+
+          <div class="admin-toolbar">
+            <button type="button" class="btn btn-primary" id="admin-add-btn">
+              Добавить услугу
+            </button>
+          </div>
+
+          <div id="admin-services-list">
+            <div class="loading">Загрузка…</div>
+          </div>
+        </div>
+      </main>
+
+      <!-- Модальное окно добавления / редактирования услуги -->
+      <div id="admin-modal" class="modal-overlay" hidden>
+        <div class="modal">
+          <h2 class="modal-title" id="admin-modal-title">Добавить услугу</h2>
+          <form id="admin-form" class="form" novalidate>
+            <div class="field">
+              <label for="admin-service-name">Название услуги</label>
+              <input
+                type="text"
+                id="admin-service-name"
+                required
+                maxlength="500"
+                placeholder="Например, Разработка сайтов"
+              />
+            </div>
+            <div class="field">
+              <label for="admin-service-desc">
+                Описание <span class="muted">(необязательно)</span>
+              </label>
+              <textarea
+                id="admin-service-desc"
+                rows="3"
+                placeholder="Краткое описание услуги"
+              ></textarea>
+            </div>
+            <div class="admin-form-actions">
+              <button type="submit" class="btn btn-primary" id="admin-save-btn">
+                Сохранить
+              </button>
+              <button type="button" class="btn btn-secondary" id="admin-cancel-btn">
+                Отмена
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <footer class="site-footer">
+        <div class="container">
+          <p>© <span id="admin-year"></span> Панель управления</p>
+        </div>
+      </footer>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
