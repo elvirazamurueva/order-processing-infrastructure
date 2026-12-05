@@ -170,12 +170,19 @@ function showFeedback(success: boolean, message?: string): void {
   const successEl = q<HTMLElement>('#form-success')
   const errorEl = q<HTMLElement>('#form-error')
 
-  successEl.hidden = !success
-  errorEl.hidden = success
-
-  if (!success && message) {
-    errorEl.textContent = message
+  if (success) {
+    // Текст успеха задаём явно, чтобы он гарантированно отображался
+    // сразу после подтверждённого успешного ответа API.
+    successEl.textContent = 'Заявка успешно отправлена!'
+    successEl.hidden = false
+    errorEl.hidden = true
+    return
   }
+
+  // Ошибка: показываем текст и НЕ трогаем заполненные поля.
+  successEl.hidden = true
+  errorEl.textContent = message || 'Не удалось отправить заявку. Попробуйте ещё раз.'
+  errorEl.hidden = false
 }
 
 /** Скрывает оба блока обратной связи. */
