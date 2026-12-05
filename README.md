@@ -1,35 +1,107 @@
-# Инфраструктура проекта (Docker)
+# Инфраструктура и приложение — Обработка заказов
 
-Контейнерная инфраструктура для сайта обработки заказов, развёрнутая на VPS.
+Контейнерная инфраструктура для сайта обработки заказов от покупателей, развёрнутая на VPS.
+
+## Адрес сайта
+
+| Страница | URL |
+|---|---|
+| Клиентская | `https://zhil-byl-ty.duckdns.org/` |
+| Админ-панель | `https://zhil-byl-ty.duckdns.org/admin` |
+| Swagger API | `https://zhil-byl-ty.duckdns.org/docs` |
+| Проверка здоровья | `https://zhil-byl-ty.duckdns.org/health` |
+| Docker Registry | `https://zhil-byl-ty.duckdns.org:5000/` |
 
 ## Состав инфраструктуры (`docker-compose.yml`)
 
 | Сервис | Образ | Назначение | Наружу |
 |---|---|---|---|
-| `nginx` | `nginx:1.27-alpine` | Точка входа: Frontend, `/api/` → Backend, `/pgadmin/` → pgAdmin | 80, 443 |
-| `postgres` | `postgres:16-alpine` | База данных | ❌ (только внутренняя сеть) |
+| `nginx` | `nginx:1.27-alpine` | Точка входа: Frontend SPA, `/api/` → Backend, `/pgadmin/` → pgAdmin | 80, 443 |
+| `postgres` | `postgres:16-alpine` | База данных (PostgreSQL 16) | ❌ (только внутренняя сеть) |
+| `backend` | `build: ./backend` | FastAPI-приложение, REST API | ❌ (через nginx `/api/`, порт 8001 только на loopback) |
 | `pgadmin` | `dpage/pgadmin4:8` | Веб-админка PostgreSQL через `/pgadmin/` | ❌ (только через nginx) |
 | `registry` | `registry:2` | Локальный реестр образов (htpasswd + HTTPS) | `${REGISTRY_PORT}` (5000) |
 | `watchtower` | `nickfedor/watchtower:1.24.2` | Автообновление помеченных контейнеров | ❌ |
 | `certbot` | `certbot/certbot:latest` | Выпуск/продление сертификатов Let's Encrypt (профиль `certbot`) | ❌ |
-| `backend` | _(закомментирован)_ | Будущий Backend, код в `./backend` | ❌ (через nginx `/api/`) |
 
 Все сервисы объединены внутренней сетью `app-network`. Секреты — только в `.env`.
 
 ### Сетевая модель
 - Наружу публикуются **только** 80/443 (nginx) и 5000 (registry, нужен для внешнего `docker login`).
-- PostgreSQL и pgAdmin наружу **не** опубликованы.
+- PostgreSQL, Backend и pgAdmin наружу **не** опубликованы.
 - Сайт и Registry используют **один домен** `${DOMAIN}` на разных портах:
   - сайт — `https://${DOMAIN}/`
   - реестр — `https://${DOMAIN}:5000/`
   TLS-сертификат один: Let's Encrypt выдаёт его для домена, порт в сертификате не участвует.
 
-## Переменные окружения
+## Приложение
+
+### Frontend (SPA, Vite + TypeScript + Tailwind CSS v4)
+- **Клиентская страница `/`** — карточки услуг (из Backend), форма заявки с расширенными полями, сбор поведенческих метрик.
+- **Админ-панель `/admin`** — просмотр, добавление, редактирование и удаление услуг через API.
+- Сборка из `frontend/dist`, монтируется в Nginx через bind-mount.
+- Сборка: `cd frontend && npm run build` (результат в `dist/`, не хранится в git).
+
+### Backend (FastAPI + SQLAlchemy + Pydantic)
+- API с префиксом `/api`, доступен только через Nginx. Порт наружу не публикуется.
+- **Модели:** `applications` (заявки), `behavior_metrics` (метрики поведения), `admin_settings` (настройки/услуги).
+- **Идемпотентная миграция:** при старте добавляет новые nullable-столбцы в существующие таблицы без потери данных.
+
+#### API-эндпоинты
+
+| Метод | Путь | Назначение |
+|---|---|---|
+| `POST` | `/api/applications` | Создать заявку |
+| `POST` | `/api/behavior-metrics` | Записать событие метрик |
+| `GET` | `/api/admin-settings` | Список настроек (услуг) |
+| `GET` | `/api/admin-settings/{id}` | Настройка по ID |
+| `GET` | `/api/admin-settings/by-key/{key}` | Настройка по ключу |
+| `PATCH` | `/api/admin-settings/{id}` | Обновить настройку |
+| `DELETE` | `/api/admin-settings/{id}` | Удалить настройку |
+| `GET` | `/health` | Проверка здоровья Backend |
+
+Swagger-документация доступна по `/docs` (через Nginx → Backend).
+
+### Переменные окружения
 Заполните `.env` на основе `.env.example`:
 `DOMAIN`, `ACME_EMAIL`, `POSTGRES_USER/PASSWORD/DB`, `PGADMIN_DEFAULT_EMAIL/PASSWORD`,
 `NGINX_CONF_PROFILE`, `REGISTRY_PORT`, `WATCHTOWER_POLL_INTERVAL`.
 
-## Порядок первого запуска (на VPS)
+## Порядок деплоя на VPS
+
+Проект развёрнут в `/opt/order-processing`. Рабочая ветка — `main`.
+
+1. **Обновить код:**
+   ```bash
+   cd /opt/order-processing
+   git pull --ff-only origin main
+   ```
+
+2. **Собрать Frontend** (если Node.js есть на VPS):
+   ```bash
+   cd frontend && npm ci && npm run build
+   ```
+   Или скопировать готовую сборку локально:
+   ```bash
+   scp -r frontend/dist IHOR:/opt/order-processing/frontend/
+   ```
+
+3. **Собрать образ Backend и запустить:**
+   ```bash
+   docker compose build backend
+   docker compose up -d backend
+   docker compose up -d --force-recreate nginx
+   ```
+
+4. **Проверить:**
+   ```bash
+   docker compose ps
+   docker compose logs --tail=30 backend
+   curl -k https://zhil-byl-ty.duckdns.org/
+   curl -k https://zhil-byl-ty.duckdns.org/admin
+   ```
+
+### Предварительные требования (первичный запуск VPS)
 
 1. **Копия .env**
    ```bash
@@ -46,15 +118,15 @@
    ```
    - `ЛОГИН` и `ПАРОЛЬ` задаются пользователем.
    - `htpasswd` сохраняет в файл хэш пароля (bcrypt), а не пароль в открытом виде.
-    - Файл `auth/htpasswd` должен существовать до первого `docker compose up registry`.
-    - Для добавления пользователей после первоначальной настройки используйте скрипт:
-      ```bash
-      bash scripts/create-user.sh
-      ```
-      Он интерактивно запрашивает имя и пароль (ввод пароля скрыт, в аргументы
-      команды он не попадает), добавляет пользователя через контейнер
-      `httpd:2.4-alpine` с bcrypt (`-B`) и обновляет `auth/htpasswd`, сохраняя
-      существующих пользователей. Права на файл устанавливаются `600`.
+   - Файл `auth/htpasswd` должен существовать до первого `docker compose up registry`.
+   - Для добавления пользователей после первоначальной настройки используйте скрипт:
+     ```bash
+     bash scripts/create-user.sh
+     ```
+     Он интерактивно запрашивает имя и пароль (ввод пароля скрыт, в аргументы
+     команды он не попадает), добавляет пользователя через контейнер
+     `httpd:2.4-alpine` с bcrypt (`-B`) и обновляет `auth/htpasswd`, сохраняя
+     существующих пользователей. Права на файл устанавливаются `600`.
 
 3. **Bootstrap-режим** (Nginx без TLS, чтобы прошёл ACME challenge)
    В `.env`: `NGINX_CONF_PROFILE=bootstrap`. Запустить nginx и БД:
@@ -91,10 +163,7 @@
   Используется форк `nickfedor/watchtower`, версия `1.24.2` (Docker Hub). Совместим
   с оригиналом по переменным `WATCHTOWER_*` и лейблам `com.centurylinklabs.watchtower.enable`.
   Перед обновлением версии сверяйте актуальные релизы на https://hub.docker.com/r/nickfedor/watchtower/tags .
-- **Frontend и Backend.** Пока не развёрнуты. Nginx подготовлен для их будущего
-  подключения: проксирует `/api/` на `backend:8000` (префикс срезается, код в `./backend`)
-  и раздаёт статику из `./frontend/dist`. Раскомментируйте сервис `backend` в
-  `docker-compose.yml` и volume фронтенда у nginx после появления кода.
+
 - **Продление сертификата Let's Encrypt.** Настроено на VPS через cron:
   ```
   17 3 * * * root cd /opt/order-processing && bash /opt/order-processing/scripts/renew-cert.sh >> /var/log/order-processing-cert-renew.log 2>&1
@@ -103,5 +172,6 @@
   сертификат обновился, и только в этом случае перезагружает Nginx и перезапускает Registry.
   Настройка cron выполняется вручную на VPS (не клонируется из репозитория автоматически).
   Убедитесь, что порт 80 открыт для работы ACME challenge (HTTP-01) и получения сертификатов.
+
 - **Домен.** Настроен DuckDNS для динамического IP. HTTPS Let's Encrypt и автоматическое
-  продление сертификатов уже работают.
+  продление сертификатов работают.
