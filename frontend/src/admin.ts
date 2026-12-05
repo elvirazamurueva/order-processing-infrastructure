@@ -1,10 +1,13 @@
 /**
- * Админ-панель (/admin): просмотр, добавление, редактирование и удаление
- * услуг через существующий API /api/admin-settings.
+ * Админ-панель (/admin): авторизация через JWT и управление услугами
+ * (просмотр, добавление, редактирование и удаление) через API /api/admin-settings.
  *
  * Услуги определяются записями, ключ которых начинается с "service_".
  * Новые записи создаются только по действию администратора — автоматических
  * дубликатов не создаётся.
+ *
+ * При отсутствии авторизации показывается форма входа (или регистрации первого
+ * администратора). После успешного входа открывается панель управления услугами.
  */
 
 import {
@@ -12,6 +15,12 @@ import {
   createAdminSetting,
   updateAdminSetting,
   deleteAdminSetting,
+  checkAdminsExist,
+  registerAdmin,
+  loginAdmin,
+  fetchCurrentUser,
+  clearToken,
+  getToken,
   type AdminSetting,
 } from './api'
 
@@ -81,6 +90,157 @@ function showAlert(text: string, success: boolean): void {
   alertTimer = window.setTimeout(() => {
     alertEl.hidden = true
   }, 4000)
+}
+
+/* -------------------------------------------------------------------------- */
+/* Авторизация                                                                */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Показывает форму авторизации и скрывает панель управления услугами.
+ * При adminsExist=false показывает блок регистрации первого администратора.
+ */
+async function showAuthView(): Promise<void> {
+  q<HTMLElement>('#admin-panel').hidden = true
+  q<HTMLElement>('#auth-view').hidden = false
+
+  const adminsExist = await checkAdminsExist().catch(() => true)
+
+  const registerSection = q<HTMLElement>('#auth-register')
+  const loginSection = q<HTMLElement>('#auth-login')
+  const title = q<HTMLElement>('#auth-title')
+  const subtitle = q<HTMLElement>('#auth-subtitle')
+
+  if (!adminsExist) {
+    // Регистрация первого администратора.
+    title.textContent = 'Создание первого администратора'
+    subtitle.textContent =
+      'В базе ещё нет администраторов. Создайте учётную запись — после этого публичная регистрация будет закрыта.'
+    registerSection.hidden = false
+    loginSection.hidden = true
+  } else {
+    title.textContent = 'Вход в админ-панель'
+    subtitle.textContent = 'Введите логин и пароль администратора.'
+    registerSection.hidden = true
+    loginSection.hidden = false
+  }
+}
+
+/**
+ * Показывает панель управления услугами и скрывает форму авторизации.
+ * Загружает услуги.
+ */
+function showAdminView(username: string): void {
+  q<HTMLElement>('#auth-view').hidden = true
+  q<HTMLElement>('#admin-panel').hidden = false
+  q<HTMLElement>('#admin-username').textContent = username
+  loadAndRender()
+}
+
+/**
+ * Выход из аккаунта: удаляет токен и возвращает форму входа.
+ */
+function logout(): void {
+  clearToken()
+  showAlert('Вы вышли из аккаунта.', true)
+  showAuthView()
+}
+
+/**
+ * Обрабатывает ошибку 401: очищает токен и возвращает форму входа.
+ * Возвращает true, если ошибка обработана как 401.
+ */
+function handleUnauthorized(err: unknown): boolean {
+  const status = (err as Error & { status?: number })?.status
+  if (status === 401) {
+    clearToken()
+    showAuthView()
+    return true
+  }
+  return false
+}
+
+/**
+ * Инициализация обработчиков форм входа и регистрации.
+ */
+function initAuthForms(): void {
+  // Форма входа.
+  q<HTMLFormElement>('#login-form').addEventListener('submit', async (e) => {
+    e.preventDefault()
+    const username = q<HTMLInputElement>('#login-username').value.trim()
+    const password = q<HTMLInputElement>('#login-password').value
+
+    const btn = q<HTMLButtonElement>('#login-btn')
+    btn.disabled = true
+    btn.textContent = 'Вход…'
+
+    try {
+      const admin = await loginAdmin(username, password)
+      q<HTMLInputElement>('#login-password').value = ''
+      showAdminView(admin.username)
+    } catch (err) {
+      showAlert(err instanceof Error ? err.message : 'Ошибка входа.', false)
+    } finally {
+      btn.disabled = false
+      btn.textContent = 'Войти'
+    }
+  })
+
+  // Форма регистрации первого администратора.
+  q<HTMLFormElement>('#register-form').addEventListener('submit', async (e) => {
+    e.preventDefault()
+    const username = q<HTMLInputElement>('#register-username').value.trim()
+    const password = q<HTMLInputElement>('#register-password').value
+    const confirm = q<HTMLInputElement>('#register-password-confirm').value
+
+    if (password !== confirm) {
+      showAlert('Пароли не совпадают.', false)
+      return
+    }
+
+    const btn = q<HTMLButtonElement>('#register-btn')
+    btn.disabled = true
+    btn.textContent = 'Создание…'
+
+    try {
+      await registerAdmin(username, password)
+      const admin = await loginAdmin(username, password)
+      q<HTMLInputElement>('#register-password').value = ''
+      q<HTMLInputElement>('#register-password-confirm').value = ''
+      showAdminView(admin.username)
+    } catch (err) {
+      showAlert(err instanceof Error ? err.message : 'Ошибка регистрации.', false)
+      // Возможно, первый админ уже создан — обновляем состояние.
+      showAuthView()
+    } finally {
+      btn.disabled = false
+      btn.textContent = 'Создать администратора'
+    }
+  })
+
+  // Выход из аккаунта.
+  q<HTMLButtonElement>('#admin-logout-btn').addEventListener('click', logout)
+}
+
+/**
+ * Проверяет сохранённый токен: если он валиден — открывает панель,
+ * иначе показывает форму авторизации.
+ */
+async function initAuth(): Promise<void> {
+  if (!getToken()) {
+    await showAuthView()
+    return
+  }
+  try {
+    const admin = await fetchCurrentUser()
+    showAdminView(admin.username)
+  } catch (err) {
+    clearToken()
+    await showAuthView()
+    if (err instanceof Error && !(err as Error & { status?: number }).status) {
+      console.error(err)
+    }
+  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -263,6 +423,7 @@ export function initAdmin(): void {
       closeModal()
       await loadAndRender()
     } catch (err) {
+      if (handleUnauthorized(err)) return
       showAlert(err instanceof Error ? err.message : 'Ошибка сохранения.', false)
     } finally {
       saveBtn.disabled = false
@@ -270,6 +431,7 @@ export function initAdmin(): void {
     }
   })
 
-  // Начальная загрузка списка услуг
-  loadAndRender()
+  // Инициализация форм авторизации и проверка токена.
+  initAuthForms()
+  initAuth()
 }

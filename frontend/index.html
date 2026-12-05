@@ -301,24 +301,117 @@
           <div class="logo">Панель управления</div>
           <nav class="nav">
             <a href="/">Клиентская страница</a>
+            <a href="#" id="admin-logout-link" style="display:none">Выход</a>
           </nav>
         </div>
       </header>
 
       <main class="admin-main">
         <div class="container">
-          <h1 class="section-title">Управление услугами</h1>
+          <!-- Блок авторизации (показывается, если пользователь не вошёл) -->
+          <div id="auth-view" hidden>
+            <h1 class="section-title" id="auth-title">Вход в админ-панель</h1>
+            <p id="auth-subtitle" class="hint" style="margin-bottom:24px"></p>
 
-          <div id="admin-alert" class="alert" hidden></div>
+            <div id="admin-alert" class="alert" hidden></div>
 
-          <div class="admin-toolbar">
-            <button type="button" class="btn btn-primary" id="admin-add-btn">
-              Добавить услугу
-            </button>
+            <!-- Форма входа -->
+            <div id="auth-login">
+              <form id="login-form" class="form" novalidate>
+                <div class="field">
+                  <label for="login-username">Логин</label>
+                  <input
+                    type="text"
+                    id="login-username"
+                    required
+                    maxlength="100"
+                    placeholder="Логин администратора"
+                  />
+                </div>
+                <div class="field">
+                  <label for="login-password">Пароль</label>
+                  <input
+                    type="password"
+                    id="login-password"
+                    required
+                    maxlength="128"
+                    placeholder="Пароль"
+                  />
+                </div>
+                <div class="admin-form-actions">
+                  <button type="submit" class="btn btn-primary" id="login-btn">
+                    Войти
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <!-- Форма регистрации первого администратора -->
+            <div id="auth-register" hidden>
+              <form id="register-form" class="form" novalidate>
+                <div class="field">
+                  <label for="register-username">Логин</label>
+                  <input
+                    type="text"
+                    id="register-username"
+                    required
+                    minlength="3"
+                    maxlength="100"
+                    placeholder="Придумайте логин (мин. 3 символа)"
+                  />
+                </div>
+                <div class="field">
+                  <label for="register-password">Пароль</label>
+                  <input
+                    type="password"
+                    id="register-password"
+                    required
+                    minlength="6"
+                    maxlength="128"
+                    placeholder="Пароль (мин. 6 символов)"
+                  />
+                </div>
+                <div class="field">
+                  <label for="register-password-confirm">Подтвердите пароль</label>
+                  <input
+                    type="password"
+                    id="register-password-confirm"
+                    required
+                    minlength="6"
+                    maxlength="128"
+                    placeholder="Повторите пароль"
+                  />
+                </div>
+                <div class="admin-form-actions">
+                  <button type="submit" class="btn btn-primary" id="register-btn">
+                    Создать администратора
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
 
-          <div id="admin-services-list">
-            <div class="loading">Загрузка…</div>
+          <!-- Панель управления услугами (показывается после входа) -->
+          <div id="admin-panel" hidden>
+            <div class="admin-toolbar">
+              <span>Здравствуйте, <strong id="admin-username"></strong></span>
+              <button type="button" class="btn btn-secondary" id="admin-logout-btn">
+                Выйти
+              </button>
+            </div>
+            <h1 class="section-title">Управление услугами</h1>
+
+            <div id="admin-alert" class="alert" hidden></div>
+
+            <div class="admin-toolbar">
+              <button type="button" class="btn btn-primary" id="admin-add-btn">
+                Добавить услугу
+              </button>
+            </div>
+
+            <div id="admin-services-list">
+              <div class="loading">Загрузка…</div>
+            </div>
           </div>
         </div>
       </main>

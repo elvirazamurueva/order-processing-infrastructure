@@ -2,11 +2,15 @@
 API-маршруты для настроек администратора (admin_settings).
 
 Маршрутизатор подключается в main.py по префиксу /api/admin-settings.
+
+GET-эндпоинты открыты — клиентская страница загружает список услуг без авторизации.
+POST/PATCH/DELETE защищены JWT-авторизацией.
 """
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
+from core.auth import get_current_admin
 from core.database import get_db
 from crud import admin_setting as crud_setting
 from schemas.admin_setting import (
@@ -29,8 +33,9 @@ router = APIRouter(
 def create_setting(
     data: AdminSettingCreate,
     db: Session = Depends(get_db),
+    current: dict = Depends(get_current_admin),
 ) -> AdminSettingResponse:
-    """Создаёт новую настройку администратора."""
+    """Создаёт новую настройку администратора (требует авторизации)."""
     return crud_setting.create(db, data)
 
 
@@ -93,9 +98,10 @@ def update_setting(
     record_id: int,
     data: AdminSettingUpdate,
     db: Session = Depends(get_db),
+    current: dict = Depends(get_current_admin),
 ) -> AdminSettingResponse:
     """
-    Частично обновляет настройку.
+    Частично обновляет настройку (требует авторизации).
 
     Можно передать только те поля, которые нужно изменить.
     """
@@ -113,9 +119,10 @@ def update_setting(
 def delete_setting(
     record_id: int,
     db: Session = Depends(get_db),
+    current: dict = Depends(get_current_admin),
 ) -> None:
     """
-    Удаляет настройку по ID.
+    Удаляет настройку по ID (требует авторизации).
 
     Возвращает 404, если настройка не найдена.
     """

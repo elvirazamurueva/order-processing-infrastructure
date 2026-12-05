@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from core.database import Base, engine
 from routers.admin_settings import router as admin_settings_router
 from routers.applications import router as applications_router
+from routers.auth import router as auth_router
 from routers.behavior_metrics import router as behavior_metrics_router
 
 # Создаётся приложение FastAPI с метаданными для документированиия (Swagger /docs).
@@ -31,6 +32,7 @@ app = FastAPI(
 def on_startup() -> None:
     """Инициализирует структуру БД и применяет миграции."""
     # Импортируем модели, чтобы SQLAlchemy знал о них при создании схем.
+    import models.admin  # noqa: F401
     import models.admin_setting  # noqa: F401
     import models.application  # noqa: F401
     import models.behavior_metric  # noqa: F401
@@ -45,6 +47,7 @@ def on_startup() -> None:
 
 # Подключаем маршрутизаторы.
 # Все роуты доступны через общий префикс /api — его режет Nginx при проксировании.
+app.include_router(auth_router, prefix="/api")
 app.include_router(applications_router, prefix="/api")
 app.include_router(behavior_metrics_router, prefix="/api")
 app.include_router(admin_settings_router, prefix="/api")

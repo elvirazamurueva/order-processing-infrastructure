@@ -15,6 +15,17 @@ class Settings(BaseSettings):
     # postgresql://<user>:<password>@postgres:5432/<db>
     DATABASE_URL: str = "postgresql://postgres:postgres@postgres:5432/orders_db"
 
+    # Секретный ключ для подписи и проверки JWT. ОБЯЗАТЕЛЬНО задать надёжное
+    # случайное значение в продакшене через переменную окружения JWT_SECRET_KEY.
+    # Значение по умолчанию приведено только для локальной разработки.
+    JWT_SECRET_KEY: str = "change-me-in-production"
+
+    # Алгоритм подписи JWT.
+    JWT_ALGORITHM: str = "HS256"
+
+    # Время жизни токена доступа (в минутах).
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 120
+
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 
 

@@ -2,6 +2,42 @@
  * Модуль работы с Backend API.
  */
 
+/** Ключ для хранения JWT-токена в sessionStorage. */
+const TOKEN_STORAGE_KEY = 'vph04_auth_token'
+
+/**
+ * Возвращает сохранённый JWT-токен или пустую строку.
+ */
+export function getToken(): string {
+  return sessionStorage.getItem(TOKEN_STORAGE_KEY) ?? ''
+}
+
+/**
+ * Сохраняет JWT-токен.
+ */
+export function setToken(token: string): void {
+  sessionStorage.setItem(TOKEN_STORAGE_KEY, token)
+}
+
+/**
+ * Удаляет сохранённый токен (выход из аккаунта).
+ */
+export function clearToken(): void {
+  sessionStorage.removeItem(TOKEN_STORAGE_KEY)
+}
+
+/**
+ * Формирует заголовки запроса с Bearer-токеном авторизации.
+ */
+function authHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', ...extra }
+  const token = getToken()
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`
+  }
+  return headers
+}
+
 /** Тип услуги (извлекается из admin_settings с префиксом ключа "service_"). */
 export interface ServiceItem {
   /** Название услуги (value из admin_settings). */
@@ -57,7 +93,9 @@ interface ValidationDetail {
  * Использует GET /api/admin-settings и фильтрует записи с ключом "service_*".
  */
 export async function fetchServices(): Promise<ServiceItem[]> {
-  const response = await fetch('/api/admin-settings?limit=500')
+  const response = await fetch('/api/admin-settings?limit=500', {
+    headers: authHeaders(),
+  })
   if (!response.ok) {
     throw new Error(`Ошибка загрузки услуг: ${response.status}`)
   }
@@ -82,7 +120,7 @@ export async function submitApplication(
 ): Promise<{ id: number }> {
   const response = await fetch('/api/applications', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: authHeaders(),
     body: JSON.stringify(payload),
   })
 
@@ -148,7 +186,9 @@ async function extractError(
  * выполняет вызывающий код.
  */
 export async function fetchAdminSettings(): Promise<AdminSetting[]> {
-  const response = await fetch('/api/admin-settings?limit=500')
+  const response = await fetch('/api/admin-settings?limit=500', {
+    headers: authHeaders(),
+  })
   if (!response.ok) {
     throw new Error(
       await extractError(response, `Ошибка загрузки услуг: ${response.status}`),
@@ -165,7 +205,7 @@ export async function createAdminSetting(
 ): Promise<AdminSetting> {
   const response = await fetch('/api/admin-settings', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: authHeaders(),
     body: JSON.stringify({ key, value, description }),
   })
   if (!response.ok) {
@@ -184,7 +224,7 @@ export async function updateAdminSetting(
 ): Promise<AdminSetting> {
   const response = await fetch(`/api/admin-settings/${id}`, {
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
+    headers: authHeaders(),
     body: JSON.stringify({ value, description }),
   })
   if (!response.ok) {
@@ -199,8 +239,107 @@ export async function updateAdminSetting(
 export async function deleteAdminSetting(id: number): Promise<void> {
   const response = await fetch(`/api/admin-settings/${id}`, {
     method: 'DELETE',
+    headers: authHeaders(),
   })
   if (!response.ok) {
     throw new Error(await extractError(response, 'Не удалось удалить услугу.'))
   }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Авторизация администратора                                                  */
+/* -------------------------------------------------------------------------- */
+
+/** Ответ GET /api/auth/check. */
+export interface AuthCheck {
+  admins_exist: boolean;
+}
+
+/** Данные администратора из /api/auth/me и /api/auth/register. */
+export interface AdminInfo {
+  id: number;
+  username: string;
+  created_at: string;
+}
+
+/** Ответ POST /api/auth/login. */
+export interface AuthToken {
+  access_token: string;
+  token_type: string;
+}
+
+/**
+ * Проверяет наличие администраторов в базе (публичный эндпоинт).
+ * Используется для выбора режима: вход или регистрация первого администратора.
+ */
+export async function checkAdminsExist(): Promise<boolean> {
+  const response = await fetch('/api/auth/check')
+  if (!response.ok) {
+    throw new Error(
+      await extractError(response, 'Не удалось проверить состояние системы.'),
+    )
+  }
+  const data = (await response.json()) as AuthCheck
+  return data.admins_exist
+}
+
+/**
+ * Регистрирует первого администратора.
+ * Разрешено только пока администраторов в базе нет.
+ */
+export async function registerAdmin(
+  username: string,
+  password: string,
+): Promise<AdminInfo> {
+  const response = await fetch('/api/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  })
+  if (!response.ok) {
+    throw new Error(
+      await extractError(response, 'Не удалось зарегистрировать администратора.'),
+    )
+  }
+  return (await response.json()) as AdminInfo
+}
+
+/**
+ * Выполняет вход и сохраняет полученный JWT-токен.
+ * Возвращает данные администратора.
+ */
+export async function loginAdmin(
+  username: string,
+  password: string,
+): Promise<AdminInfo> {
+  const response = await fetch('/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  })
+  if (!response.ok) {
+    throw new Error(await extractError(response, 'Не удалось войти.'))
+  }
+  const token = (await response.json()) as AuthToken
+  setToken(token.access_token)
+  return await fetchCurrentUser()
+}
+
+/**
+ * Возвращает данные текущего администратора по сохранённому токену.
+ * Бросает ошибку с 401-статусом, если токен недействителен или истёк.
+ */
+export async function fetchCurrentUser(): Promise<AdminInfo> {
+  const response = await fetch('/api/auth/me', {
+    headers: authHeaders(),
+  })
+  if (!response.ok) {
+    const err = new Error(
+      await extractError(response, 'Сессия недействительна.'),
+    )
+    // Помечаем ошибку как 401 для обработки на уровне админ-панели.
+    ;(err as Error & { status?: number }).status = response.status
+    throw err
+  }
+  return (await response.json()) as AdminInfo
 }
