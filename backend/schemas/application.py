@@ -88,3 +88,8 @@ class ApplicationResponse(BaseModel):
     desired_deadline: str | None
     preferred_contact_method: str | None
     preferred_contact_time: str | None
+
+    # Автоматически рассчитанный приоритет: балл 0–100 и категория
+    # ("hot" / "warm" / "cold"). Может быть null для старых записей.
+    priority: int | None
+    priority_label: str | None

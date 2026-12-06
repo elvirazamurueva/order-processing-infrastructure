@@ -27,6 +27,7 @@ export type MetricEventType =
   | 'button_click'
   | 'form_focus'
   | 'form_submit'
+  | 'click'
 
 /* -------------------------------------------------------------------------- */
 /* Идентификатор сессии                                                        */
@@ -55,14 +56,21 @@ function currentPage(): string {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Отправка события                                                            */
+/* Отправка события с координатами курсора                                     */
 /* -------------------------------------------------------------------------- */
 
 /**
  * Отправляет одно событие метрик. Ошибки проглатываются (только debug-лог),
  * чтобы сбор не мешал основному функционалу.
+ *
+ * Для типа 'click' принимает координаты x/y в процентах от окна (0–100).
  */
-function sendMetric(eventType: MetricEventType, durationMs?: number): void {
+function sendMetric(
+  eventType: MetricEventType,
+  durationMs?: number,
+  x?: number,
+  y?: number,
+): void {
   const payload = {
     page: currentPage(),
     event_type: eventType,
@@ -70,6 +78,9 @@ function sendMetric(eventType: MetricEventType, durationMs?: number): void {
     duration_ms: typeof durationMs === 'number' && durationMs >= 0
       ? Math.round(durationMs)
       : null,
+    // Координаты курсора в процентах (0–100) — не зависят от разрешения экрана.
+    x: typeof x === 'number' && x >= 0 && x <= 100 ? Math.round(x) : null,
+    y: typeof y === 'number' && y >= 0 && y <= 100 ? Math.round(y) : null,
   }
 
   fetch(METRICS_ENDPOINT, {
@@ -136,14 +147,20 @@ export function initAnalytics(): void {
     if (document.visibilityState === 'hidden') flushTimeSpent()
   })
 
-  // 3. Клики по кнопкам и ссылкам-CTA (button_click).
+  // 3. Клики по кнопкам и ссылкам-CTA (click).
   //    Ловим только клики по интерактивным элементам, а не любое движение мыши.
+  //    При клике передаём координаты в процентах от размеров окна (0–100).
   document.addEventListener('click', (e: MouseEvent) => {
     const target = e.target as HTMLElement | null
     if (!target) return
     // Считаем «кнопками» кнопки и элементы с классом .btn / .nav-cta.
     if (target.closest('button, .btn, .nav-cta')) {
-      sendMetric('button_click')
+      const rect = target.getBoundingClientRect()
+      const winW = window.innerWidth || 1
+      const winH = window.innerHeight || 1
+      const cx = Math.round(((rect.left + rect.width / 2) / winW) * 100)
+      const cy = Math.round(((rect.top + rect.height / 2) / winH) * 100)
+      sendMetric('click', undefined, Math.max(0, Math.min(100, cx)), Math.max(0, Math.min(100, cy)))
     }
   })
 

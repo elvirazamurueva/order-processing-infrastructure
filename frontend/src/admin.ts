@@ -21,7 +21,14 @@ import {
   fetchCurrentUser,
   clearToken,
   getToken,
+  fetchApplications,
+  updateApplicationStatus,
+  fetchAnalyticsSummary,
+  fetchPageStats,
+  fetchHeatmap,
   type AdminSetting,
+  type ApplicationFull,
+  type HeatmapPoint,
 } from './api'
 
 /* -------------------------------------------------------------------------- */
@@ -127,14 +134,14 @@ async function showAuthView(): Promise<void> {
 }
 
 /**
- * Показывает панель управления услугами и скрывает форму авторизации.
- * Загружает услуги.
+ * Показывает панель управления и скрывает форму авторизации.
+ * Открывает вкладку «Услуги» и загружает данные.
  */
 function showAdminView(username: string): void {
   q<HTMLElement>('#auth-view').hidden = true
   q<HTMLElement>('#admin-panel').hidden = false
   q<HTMLElement>('#admin-username').textContent = username
-  loadAndRender()
+  switchTab('services')
 }
 
 /**
@@ -368,6 +375,430 @@ async function loadAndRender(): Promise<void> {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Вкладки админ-панели                                                       */
+/* -------------------------------------------------------------------------- */
+
+type TabName = 'services' | 'applications' | 'analytics'
+
+/** Переключает вкладку и загружает данные соответствующего раздела. */
+function switchTab(name: TabName): void {
+  document.querySelectorAll<HTMLButtonElement>('.admin-tab').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.tab === name)
+  })
+
+  const tabs: TabName[] = ['services', 'applications', 'analytics']
+  for (const tab of tabs) {
+    const panel = document.getElementById(`tab-${tab}`)
+    if (panel) panel.hidden = tab !== name
+  }
+
+  if (name === 'services') {
+    loadAndRender()
+  } else if (name === 'applications') {
+    loadApplications()
+  } else {
+    loadAnalytics()
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Заявки                                                                     */
+/* -------------------------------------------------------------------------- */
+
+/** Человекочитаемые подписи статусов заявки. */
+const STATUS_LABELS: Record<string, string> = {
+  created: 'Новая',
+  in_progress: 'В работе',
+  completed: 'Завершена',
+  cancelled: 'Отменена',
+}
+
+/** Форматирует дату ISO в локальный вид. */
+function formatDate(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  return d.toLocaleString('ru-RU', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+/** Возвращает HTML-бейдж приоритета заявки. */
+function priorityBadge(app: ApplicationFull): string {
+  const label = app.priority_label
+  const score = app.priority ?? 0
+  if (label === 'hot') {
+    return `<span class="priority-badge priority-hot">Высокий · ${score}</span>`
+  }
+  if (label === 'warm') {
+    return `<span class="priority-badge priority-warm">Средний · ${score}</span>`
+  }
+  return `<span class="priority-badge priority-cold">Низкий · ${score}</span>`
+}
+
+/** Возвращает HTML-бейдж статуса заявки. */
+function statusBadge(status: string): string {
+  return `<span class="status-badge">${escapeHtml(
+    STATUS_LABELS[status] ?? status,
+  )}</span>`
+}
+
+/** Загружает список заявок и отображает таблицу. */
+async function loadApplications(): Promise<void> {
+  const container = q<HTMLElement>('#admin-applications-list')
+  container.innerHTML = '<div class="loading">Загрузка…</div>'
+  try {
+    const apps = await fetchApplications(0, 200)
+    renderApplications(apps)
+  } catch (err) {
+    if (handleUnauthorized(err)) return
+    container.innerHTML =
+      '<p class="hint">Не удалось загрузить заявки. Попробуйте обновить страницу.</p>'
+    console.error(err)
+  }
+}
+
+/** Отображает таблицу заявок с кнопками просмотра подробностей. */
+function renderApplications(apps: ApplicationFull[]): void {
+  const container = q<HTMLElement>('#admin-applications-list')
+
+  if (apps.length === 0) {
+    container.innerHTML = '<p class="hint">Заявок пока нет.</p>'
+    return
+  }
+
+  container.innerHTML = `
+    <div class="admin-table-wrap">
+      <table class="admin-table">
+        <thead>
+          <tr>
+            <th>№</th>
+            <th>Дата</th>
+            <th>Клиент</th>
+            <th>Услуга</th>
+            <th>Бюджет</th>
+            <th>Приоритет</th>
+            <th>Статус</th>
+            <th>Действия</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${apps
+            .map((a) => {
+              const client =
+                [a.client_surname, a.client_name].filter(Boolean).join(' ') ||
+                a.client_name
+              const company = a.company_name ? ` · ${a.company_name}` : ''
+              return `
+              <tr>
+                <td>${a.id}</td>
+                <td>${escapeHtml(formatDate(a.created_at))}</td>
+                <td>${escapeHtml(client + company)}</td>
+                <td>${escapeHtml(a.product_type)}</td>
+                <td>${escapeHtml(a.budget ?? '—')}</td>
+                <td>${priorityBadge(a)}</td>
+                <td>${statusBadge(a.status)}</td>
+                <td class="admin-actions">
+                  <button type="button" class="btn btn-sm btn-secondary" data-view="${a.id}">
+                    Подробнее
+                  </button>
+                </td>
+              </tr>`
+            })
+            .join('')}
+        </tbody>
+      </table>
+    </div>
+  `
+
+  container.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = Number(btn.getAttribute('data-view'))
+      const app = apps.find((a) => a.id === id)
+      if (app) openApplicationModal(app)
+    })
+  })
+}
+
+/** Открывает модальное окно с подробностями заявки. */
+function openApplicationModal(app: ApplicationFull): void {
+  const detail = q<HTMLElement>('#application-detail')
+
+  const fio =
+    [app.client_surname, app.client_name, app.client_patronymic]
+      .filter(Boolean)
+      .join(' ') || app.client_name
+
+  const roleText =
+    app.client_role === 'manager'
+      ? 'Руководитель'
+      : app.client_role === 'employee'
+        ? 'Сотрудник'
+        : app.client_role
+
+  const item = (label: string, value: string | null, full = false): string => `
+    <div class="detail-item${full ? ' full' : ''}">
+      <span class="detail-label">${escapeHtml(label)}</span>
+      <span class="detail-value">${escapeHtml(value && value !== '' ? value : '—')}</span>
+    </div>`
+
+  const statusOptions = Object.entries(STATUS_LABELS)
+    .map(
+      ([value, label]) =>
+        `<option value="${value}"${value === app.status ? ' selected' : ''}>${label}</option>`,
+    )
+    .join('')
+
+  detail.innerHTML = `
+    <div class="detail-grid">
+      ${item('Клиент', fio)}
+      ${item('Email', app.client_email)}
+      ${item('Телефон', app.client_phone)}
+      ${item('Компания', app.company_name)}
+      ${item('Ниша бизнеса', app.business_niche)}
+      ${item('Размер компании', app.company_size)}
+      ${item('Роль клиента', roleText)}
+      ${item('Услуга', app.product_type)}
+      ${item('Бюджет', app.budget)}
+      ${item('Желаемый срок', app.desired_deadline)}
+      ${item('Способ связи', app.preferred_contact_method)}
+      ${item('Время связи', app.preferred_contact_time)}
+      ${item('Создана', formatDate(app.created_at))}
+      <div class="detail-item">
+        <span class="detail-label">Приоритет</span>
+        <span class="detail-value">${priorityBadge(app)}</span>
+      </div>
+      ${item('Объём задачи', app.task_volume, true)}
+      ${item('Сообщение', app.message, true)}
+    </div>
+    <div class="detail-status-row">
+      <label for="application-status-select"><strong>Статус:</strong></label>
+      <select id="application-status-select">${statusOptions}</select>
+      <button type="button" class="btn btn-sm btn-primary" id="application-save-status">
+        Сохранить статус
+      </button>
+    </div>
+  `
+
+  const modal = q<HTMLElement>('#application-modal')
+  modal.hidden = false
+
+  const saveBtn = q<HTMLButtonElement>('#application-save-status')
+  const select = q<HTMLSelectElement>('#application-status-select')
+  saveBtn.addEventListener('click', async () => {
+    saveBtn.disabled = true
+    saveBtn.textContent = 'Сохранение…'
+    try {
+      await updateApplicationStatus(app.id, select.value)
+      showAlert('Статус заявки обновлён.', true)
+      modal.hidden = true
+      await loadApplications()
+    } catch (err) {
+      if (handleUnauthorized(err)) return
+      showAlert(
+        err instanceof Error ? err.message : 'Ошибка сохранения статуса.',
+        false,
+      )
+    } finally {
+      saveBtn.disabled = false
+      saveBtn.textContent = 'Сохранить статус'
+    }
+  })
+}
+
+/* -------------------------------------------------------------------------- */
+/* Аналитика поведения                                                        */
+/* -------------------------------------------------------------------------- */
+
+/** Загружает и отображает сводную статистику, страницы и тепловую карту. */
+async function loadAnalytics(): Promise<void> {
+  try {
+    const [summary, pages] = await Promise.all([
+      fetchAnalyticsSummary(),
+      fetchPageStats(),
+    ])
+    renderAnalyticsSummary(summary)
+    renderPageStats(pages)
+  } catch (err) {
+    if (handleUnauthorized(err)) return
+    q<HTMLElement>('#analytics-summary').innerHTML =
+      '<p class="hint">Не удалось загрузить аналитику.</p>'
+    console.error(err)
+  }
+
+  try {
+    const heat = await fetchHeatmap()
+    drawHeatmap(heat.points)
+    q<HTMLElement>('#heatmap-hint').textContent =
+      heat.total_points > 0
+        ? `Всего кликов на карте: ${heat.total_points}`
+        : 'Пока нет кликов с координатами. Данные появятся после активности посетителей.'
+  } catch (err) {
+    if (handleUnauthorized(err)) return
+    console.error(err)
+  }
+}
+
+/** Отображает карточки сводной статистики. */
+function renderAnalyticsSummary(s: {
+  sessions: number
+  page_views: number
+  clicks: number
+  form_submits: number
+  avg_time_seconds: number
+  total_events: number
+}): void {
+  const cards: Array<[string, string]> = [
+    ['Сессии', String(s.sessions)],
+    ['Просмотры страниц', String(s.page_views)],
+    ['Клики', String(s.clicks)],
+    ['Отправки формы', String(s.form_submits)],
+    ['Среднее время', `${s.avg_time_seconds} с`],
+    ['Всего событий', String(s.total_events)],
+  ]
+
+  q<HTMLElement>('#analytics-summary').innerHTML = cards
+    .map(
+      ([label, value]) => `
+      <div class="stat-card">
+        <div class="stat-value">${escapeHtml(value)}</div>
+        <div class="stat-label">${escapeHtml(label)}</div>
+      </div>`,
+    )
+    .join('')
+}
+
+/** Отображает статистику по страницам. */
+function renderPageStats(
+  pages: Array<{
+    page: string
+    views: number
+    clicks: number
+    avg_time_seconds: number
+  }>,
+): void {
+  const container = q<HTMLElement>('#analytics-pages')
+
+  if (pages.length === 0) {
+    container.innerHTML = '<p class="hint">Пока нет данных о посещениях.</p>'
+    return
+  }
+
+  container.innerHTML = `
+    <div class="admin-table-wrap">
+      <table class="admin-table">
+        <thead>
+          <tr>
+            <th>Страница</th>
+            <th>Просмотры</th>
+            <th>Клики</th>
+            <th>Среднее время</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${pages
+            .map(
+              (p) => `
+            <tr>
+              <td><code>${escapeHtml(p.page)}</code></td>
+              <td>${p.views}</td>
+              <td>${p.clicks}</td>
+              <td>${p.avg_time_seconds} с</td>
+            </tr>`,
+            )
+            .join('')}
+        </tbody>
+      </table>
+    </div>
+  `
+}
+
+/**
+ * Преобразует нормированную интенсивность (0–1) в цвет тепловой карты:
+ * синий → зелёный → жёлтый → красный.
+ */
+function heatColor(t: number): [number, number, number] {
+  const stops: Array<[number, [number, number, number]]> = [
+    [0.0, [59, 130, 246]],
+    [0.35, [34, 197, 94]],
+    [0.65, [234, 179, 8]],
+    [1.0, [239, 68, 68]],
+  ]
+  for (let i = 0; i < stops.length - 1; i++) {
+    const [t0, c0] = stops[i]
+    const [t1, c1] = stops[i + 1]
+    if (t <= t1) {
+      const k = t1 === t0 ? 0 : (t - t0) / (t1 - t0)
+      return [
+        Math.round(c0[0] + (c1[0] - c0[0]) * k),
+        Math.round(c0[1] + (c1[1] - c0[1]) * k),
+        Math.round(c0[2] + (c1[2] - c0[2]) * k),
+      ]
+    }
+  }
+  return stops[stops.length - 1][1]
+}
+
+/**
+ * Рисует тепловую карту кликов на canvas.
+ *
+ * Координаты точек заданы в процентах (0–100) от окна посетителя.
+ * Сначала накапливается интенсивность на оффскрин-канвасе, затем она
+ * раскрашивается по цветовой шкале.
+ */
+function drawHeatmap(points: HeatmapPoint[]): void {
+  const canvas = q<HTMLCanvasElement>('#heatmap-canvas')
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+
+  const W = canvas.width
+  const H = canvas.height
+  ctx.clearRect(0, 0, W, H)
+
+  if (points.length === 0) return
+
+  const off = document.createElement('canvas')
+  off.width = W
+  off.height = H
+  const octx = off.getContext('2d')
+  if (!octx) return
+
+  const maxCount = Math.max(...points.map((p) => p.count), 1)
+  const radius = Math.round(Math.min(W, H) * 0.1)
+
+  for (const p of points) {
+    const px = (p.x / 100) * W
+    const py = (p.y / 100) * H
+    // Логарифмическая шкала, чтобы одиночные клики тоже были заметны.
+    const weight = Math.log(1 + p.count) / Math.log(1 + maxCount)
+    const grad = octx.createRadialGradient(px, py, 0, px, py, radius)
+    grad.addColorStop(0, `rgba(0,0,0,${(0.3 + 0.6 * weight).toFixed(3)})`)
+    grad.addColorStop(1, 'rgba(0,0,0,0)')
+    octx.fillStyle = grad
+    octx.beginPath()
+    octx.arc(px, py, radius, 0, Math.PI * 2)
+    octx.fill()
+  }
+
+  // Раскрашиваем накопленную альфу по цветовой шкале.
+  const img = octx.getImageData(0, 0, W, H)
+  const data = img.data
+  for (let i = 0; i < data.length; i += 4) {
+    const alpha = data[i + 3]
+    if (alpha === 0) continue
+    const [r, g, b] = heatColor(alpha / 255)
+    data[i] = r
+    data[i + 1] = g
+    data[i + 2] = b
+    data[i + 3] = Math.min(255, Math.round(alpha * 1.4))
+  }
+  ctx.putImageData(img, 0, 0)
+}
+
+/* -------------------------------------------------------------------------- */
 /* Инициализация админ-панели                                                 */
 /* -------------------------------------------------------------------------- */
 
@@ -390,9 +821,12 @@ export function initAdmin(): void {
     if (e.target === modal) closeModal()
   })
 
-  // Закрытие модалки по Escape
+  // Закрытие модалки услуги по Escape и модалки заявки.
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !modal.hidden) closeModal()
+    if (e.key !== 'Escape') return
+    if (!modal.hidden) closeModal()
+    const appModal = document.getElementById('application-modal')
+    if (appModal && !appModal.hidden) appModal.hidden = true
   })
 
   // Сохранение (добавление или редактирование)
@@ -429,6 +863,23 @@ export function initAdmin(): void {
       saveBtn.disabled = false
       saveBtn.textContent = 'Сохранить'
     }
+  })
+
+  // Переключение вкладок админ-панели.
+  document.querySelectorAll<HTMLButtonElement>('.admin-tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tab = btn.dataset.tab as TabName | undefined
+      if (tab) switchTab(tab)
+    })
+  })
+
+  // Закрытие модалки заявки (кнопка и клик по фону).
+  const appModal = q<HTMLElement>('#application-modal')
+  q<HTMLButtonElement>('#application-close-btn').addEventListener('click', () => {
+    appModal.hidden = true
+  })
+  appModal.addEventListener('click', (e) => {
+    if (e.target === appModal) appModal.hidden = true
   })
 
   // Инициализация форм авторизации и проверка токена.

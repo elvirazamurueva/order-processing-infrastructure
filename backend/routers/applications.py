@@ -2,11 +2,16 @@
 API-маршруты для заявок (applications).
 
 Маршрутизатор подключается в main.py по префиксу /api/applications.
+
+POST /api/applications открыт — публичная форма заявок на сайте.
+Остальные операции (список, просмотр, изменение, удаление) содержат
+персональные данные клиентов и защищены JWT-авторизацией администратора.
 """
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
+from core.auth import get_current_admin
 from core.database import get_db
 from crud import application as crud_application
 from schemas.application import (
@@ -28,7 +33,7 @@ def create_application(
     data: ApplicationCreate,
     db: Session = Depends(get_db),
 ) -> ApplicationResponse:
-    """Создаёт новую заявку от покупателя."""
+    """Создаёт новую заявку от покупателя (публичный эндпоинт)."""
     return crud_application.create(db, data)
 
 
@@ -41,8 +46,9 @@ def list_applications(
     skip: int = Query(0, ge=0, description="Смещение"),
     limit: int = Query(100, ge=1, le=500, description="Лимит записей"),
     db: Session = Depends(get_db),
+    current: dict = Depends(get_current_admin),
 ) -> list[ApplicationResponse]:
-    """Возвращает список заявок с пагинацией."""
+    """Возвращает список заявок (требует авторизации)."""
     return crud_application.list_all(db, skip=skip, limit=limit)
 
 
@@ -54,8 +60,9 @@ def list_applications(
 def get_application(
     record_id: int,
     db: Session = Depends(get_db),
+    current: dict = Depends(get_current_admin),
 ) -> ApplicationResponse:
-    """Возвращает заявку по ID. Возвращает 404, если не найдена."""
+    """Возвращает заявку по ID (требует авторизации). 404, если не найдена."""
     record = crud_application.get(db, record_id)
     if record is None:
         raise HTTPException(status_code=404, detail="Заявка не найдена")
@@ -71,11 +78,12 @@ def update_application(
     record_id: int,
     data: ApplicationUpdate,
     db: Session = Depends(get_db),
+    current: dict = Depends(get_current_admin),
 ) -> ApplicationResponse:
     """
-    Частично обновляет заявку.
+    Частично обновляет заявку (требует авторизации).
 
-    Можно передать только те поля, которые нужно изменить.
+    Приоритет пересчитывается автоматически.
     """
     record = crud_application.update(db, record_id, data)
     if record is None:
@@ -91,11 +99,8 @@ def update_application(
 def delete_application(
     record_id: int,
     db: Session = Depends(get_db),
+    current: dict = Depends(get_current_admin),
 ) -> None:
-    """
-    Удаляет заявку по ID.
-
-    Возвращает 404, если заявка не найдена.
-    """
+    """Удаляет заявку по ID (требует авторизации)."""
     if not crud_application.delete(db, record_id):
         raise HTTPException(status_code=404, detail="Заявка не найдена")

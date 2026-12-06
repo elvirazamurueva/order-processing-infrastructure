@@ -10,6 +10,7 @@ from fastapi import FastAPI
 
 from core.database import Base, engine
 from routers.admin_settings import router as admin_settings_router
+from routers.analytics import router as analytics_router
 from routers.applications import router as applications_router
 from routers.auth import router as auth_router
 from routers.behavior_metrics import router as behavior_metrics_router
@@ -51,6 +52,7 @@ app.include_router(auth_router, prefix="/api")
 app.include_router(applications_router, prefix="/api")
 app.include_router(behavior_metrics_router, prefix="/api")
 app.include_router(admin_settings_router, prefix="/api")
+app.include_router(analytics_router, prefix="/api")
 
 
 @app.get("/health", tags=["Сервис"])

@@ -247,6 +247,174 @@ export async function deleteAdminSetting(id: number): Promise<void> {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Заявки: CRUD через /api/applications                                        */
+/* -------------------------------------------------------------------------- */
+
+/** Полная запись заявки, возвращаемая из админ-панели (включая приоритет). */
+export interface ApplicationFull {
+  id: number;
+  client_name: string;
+  client_email: string;
+  client_phone: string | null;
+  product_type: string;
+  message: string | null;
+  status: string;
+  created_at: string;
+  updated_at: string;
+  client_surname: string | null;
+  client_patronymic: string | null;
+  company_name: string | null;
+  business_niche: string | null;
+  company_size: string | null;
+  task_volume: string | null;
+  client_role: string | null;
+  budget: string | null;
+  desired_deadline: string | null;
+  preferred_contact_method: string | null;
+  preferred_contact_time: string | null;
+  priority: number | null;
+  priority_label: string | null;
+}
+
+/**
+ * Загружает список заявок. Требует JWT-авторизацию.
+ */
+export async function fetchApplications(
+  skip: number = 0,
+  limit: number = 100,
+): Promise<ApplicationFull[]> {
+  const response = await fetch(
+    `/api/applications?skip=${skip}&limit=${limit}`,
+    { headers: authHeaders() },
+  )
+  if (!response.ok) {
+    throw new Error(
+      await extractError(response, `Ошибка загрузки заявок: ${response.status}`),
+    )
+  }
+  return (await response.json()) as ApplicationFull[]
+}
+
+/**
+ * Получает детальную информацию по одной заявке.
+ */
+export async function fetchApplication(
+  id: number,
+): Promise<ApplicationFull> {
+  const response = await fetch(`/api/applications/${id}`, {
+    headers: authHeaders(),
+  })
+  if (!response.ok) {
+    throw new Error(
+      await extractError(response, `Ошибка загрузки заявки: ${response.status}`),
+    )
+  }
+  return (await response.json()) as ApplicationFull
+}
+
+/**
+ * Обновляет статус заявки (требует JWT).
+ */
+export async function updateApplicationStatus(
+  id: number,
+  status: string,
+): Promise<void> {
+  const response = await fetch(`/api/applications/${id}`, {
+    method: 'PATCH',
+    headers: authHeaders(),
+    body: JSON.stringify({ status }),
+  })
+  if (!response.ok) {
+    throw new Error(
+      await extractError(response, 'Не удалось обновить статус.'),
+    )
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Аналитика: статистика и heatmap через /api/analytics                        */
+/* -------------------------------------------------------------------------- */
+
+/** Сводная статистика поведения посетителей. */
+export interface AnalyticsSummary {
+  total_events: number;
+  sessions: number;
+  page_views: number;
+  clicks: number;
+  form_submits: number;
+  avg_time_seconds: number;
+}
+
+/** Статистика по отдельной странице. */
+export interface PageStat {
+  page: string;
+  views: number;
+  clicks: number;
+  avg_time_seconds: number;
+}
+
+/** Точка тепловой карты. */
+export interface HeatmapPoint {
+  x: number;
+  y: number;
+  count: number;
+}
+
+/** Ответ с данными тепловой карты. */
+export interface HeatmapResponse {
+  points: HeatmapPoint[];
+  total_points: number;
+}
+
+/**
+ * Загружает сводную статистику поведения.
+ */
+export async function fetchAnalyticsSummary(): Promise<AnalyticsSummary> {
+  const response = await fetch('/api/analytics/summary', {
+    headers: authHeaders(),
+  })
+  if (!response.ok) {
+    throw new Error(
+      await extractError(response, `Ошибка загрузки аналитики: ${response.status}`),
+    )
+  }
+  return (await response.json()) as AnalyticsSummary
+}
+
+/**
+ * Загружает статистику по страницам.
+ */
+export async function fetchPageStats(): Promise<PageStat[]> {
+  const response = await fetch('/api/analytics/pages', {
+    headers: authHeaders(),
+  })
+  if (!response.ok) {
+    throw new Error(
+      await extractError(response, `Ошибка загрузки статистики: ${response.status}`),
+    )
+  }
+  return (await response.json()) as PageStat[]
+}
+
+/**
+ * Загружает данные для тепловой карты кликов.
+ */
+export async function fetchHeatmap(
+  page: string | null = null,
+): Promise<HeatmapResponse> {
+  const url = page
+    ? `/api/analytics/heatmap?page=${encodeURIComponent(page)}`
+    : '/api/analytics/heatmap'
+  const response = await fetch(url, { headers: authHeaders() })
+  if (!response.ok) {
+    throw new Error(
+      await extractError(response, `Ошибка загрузки heatmap: ${response.status}`),
+    )
+  }
+  return (await response.json()) as HeatmapResponse
+}
+
+/* -------------------------------------------------------------------------- */
 /* Авторизация администратора                                                  */
 /* -------------------------------------------------------------------------- */
 

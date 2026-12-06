@@ -31,6 +31,12 @@ class BehaviorMetric(Base):
     # Длительность события в миллисекундах (если применимо)
     duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
+    # Координаты курсора/клика в процентах от размеров окна (0–100).
+    # Хранятся для построения тепловой карты активности и не зависят
+    # от разрешения экрана посетителя. Добавлены позже — nullable.
+    x: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    y: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
     # Метка времени события
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()

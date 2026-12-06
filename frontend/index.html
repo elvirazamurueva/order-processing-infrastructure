@@ -308,12 +308,13 @@
 
       <main class="admin-main">
         <div class="container">
+          <!-- Общее уведомление админ-панели (успех/ошибка) -->
+          <div id="admin-alert" class="alert" hidden></div>
+
           <!-- Блок авторизации (показывается, если пользователь не вошёл) -->
           <div id="auth-view" hidden>
             <h1 class="section-title" id="auth-title">Вход в админ-панель</h1>
             <p id="auth-subtitle" class="hint" style="margin-bottom:24px"></p>
-
-            <div id="admin-alert" class="alert" hidden></div>
 
             <!-- Форма входа -->
             <div id="auth-login">
@@ -391,27 +392,77 @@
             </div>
           </div>
 
-          <!-- Панель управления услугами (показывается после входа) -->
+          <!-- Панель управления (показывается после входа) -->
           <div id="admin-panel" hidden>
-            <div class="admin-toolbar">
+            <div class="admin-topbar">
               <span>Здравствуйте, <strong id="admin-username"></strong></span>
-              <button type="button" class="btn btn-secondary" id="admin-logout-btn">
+              <button type="button" class="btn btn-secondary btn-sm" id="admin-logout-btn">
                 Выйти
               </button>
             </div>
-            <h1 class="section-title">Управление услугами</h1>
 
-            <div id="admin-alert" class="alert" hidden></div>
-
-            <div class="admin-toolbar">
-              <button type="button" class="btn btn-primary" id="admin-add-btn">
-                Добавить услугу
+            <!-- Вкладки админ-панели -->
+            <div class="admin-tabs" role="tablist">
+              <button type="button" class="admin-tab is-active" data-tab="services">
+                Услуги
+              </button>
+              <button type="button" class="admin-tab" data-tab="applications">
+                Заявки
+              </button>
+              <button type="button" class="admin-tab" data-tab="analytics">
+                Аналитика
               </button>
             </div>
 
-            <div id="admin-services-list">
-              <div class="loading">Загрузка…</div>
-            </div>
+            <!-- Вкладка «Услуги» -->
+            <section id="tab-services" class="admin-tab-panel">
+              <h1 class="section-title">Управление услугами</h1>
+              <div class="admin-toolbar">
+                <button type="button" class="btn btn-primary" id="admin-add-btn">
+                  Добавить услугу
+                </button>
+              </div>
+              <div id="admin-services-list">
+                <div class="loading">Загрузка…</div>
+              </div>
+            </section>
+
+            <!-- Вкладка «Заявки» -->
+            <section id="tab-applications" class="admin-tab-panel" hidden>
+              <h1 class="section-title">Заявки</h1>
+              <div id="admin-applications-list">
+                <div class="loading">Загрузка…</div>
+              </div>
+            </section>
+
+            <!-- Вкладка «Аналитика» -->
+            <section id="tab-analytics" class="admin-tab-panel" hidden>
+              <h1 class="section-title">Аналитика поведения</h1>
+
+              <div id="analytics-summary" class="stats-grid">
+                <div class="loading">Загрузка…</div>
+              </div>
+
+              <h2 class="admin-subtitle">Статистика по страницам</h2>
+              <div id="analytics-pages">
+                <div class="loading">Загрузка…</div>
+              </div>
+
+              <h2 class="admin-subtitle">Тепловая карта кликов</h2>
+              <p class="hint">
+                Интенсивность кликов по странице. Координаты нормированы по размеру
+                окна посетителя, поэтому карта не зависит от разрешения экрана.
+              </p>
+              <div class="heatmap-wrap">
+                <canvas id="heatmap-canvas" width="1000" height="600"></canvas>
+              </div>
+              <div class="heatmap-legend">
+                <span>меньше</span>
+                <span class="heatmap-scale"></span>
+                <span>больше</span>
+              </div>
+              <p id="heatmap-hint" class="hint"></p>
+            </section>
           </div>
         </div>
       </main>
@@ -450,6 +501,19 @@
               </button>
             </div>
           </form>
+        </div>
+      </div>
+
+      <!-- Модальное окно подробностей заявки -->
+      <div id="application-modal" class="modal-overlay" hidden>
+        <div class="modal modal-wide">
+          <h2 class="modal-title">Подробности заявки</h2>
+          <div id="application-detail"></div>
+          <div class="admin-form-actions">
+            <button type="button" class="btn btn-secondary" id="application-close-btn">
+              Закрыть
+            </button>
+          </div>
         </div>
       </div>
 
