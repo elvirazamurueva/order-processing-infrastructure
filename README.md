@@ -92,6 +92,18 @@ Swagger-документация доступна по `/docs` (через Nginx
 `POST`, `PATCH` и `DELETE /api/admin-settings` требуют валидный JWT-токен.
 `GET /api/admin-settings` открыт — клиентская страница загружает список услуг без авторизации.
 
+### Кеширование статики (важно при обновлении Frontend)
+Nginx настроен так, что `index.html` отдаётся с заголовками `Cache-Control: no-cache,
+no-store, must-revalidate`, а файлы из `/assets/` (со шестнадцатеричными хэшами в именах,
+генерируемыми Vite) — с `Cache-Control: public, max-age=31536000, immutable`.
+
+Это гарантирует, что после пересборки Frontend браузер всегда забирает свежий `index.html`,
+который ссылается на новые JS/CSS-файлы.
+
+**Если после обновления браузер всё ещё показывает старый интерфейс** — сделайте
+принудительную перезагрузку страницы (Ctrl+Shift+R / Cmd+Shift+R), чтобы сбросить
+локальный кеш браузера, накопленный до включения заголовков кеширования.
+
 ### Переменные окружения
 Заполните `.env` на основе `.env.example`:
 `DOMAIN`, `ACME_EMAIL`, `POSTGRES_USER/PASSWORD/DB`, `PGADMIN_DEFAULT_EMAIL/PASSWORD`,
@@ -126,12 +138,14 @@ openssl rand -hex 32
    scp -r frontend/dist IHOR:/opt/order-processing/frontend/
    ```
 
-3. **Собрать образ Backend и запустить:**
-   ```bash
-   docker compose build backend
-   docker compose up -d backend
-   docker compose up -d --force-recreate nginx
-   ```
+3. **Собрать образ Backend, пересобрать Frontend и пересоздать Nginx:**
+    ```bash
+    cd /opt/order-processing
+    docker compose build backend
+    docker compose up -d backend
+    cd frontend && npm ci && npm run build
+    docker compose up -d --force-recreate nginx
+    ```
 
 4. **Проверить:**
    ```bash
