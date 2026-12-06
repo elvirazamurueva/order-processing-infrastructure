@@ -10,7 +10,11 @@ from sqlalchemy.orm import Session
 
 from core.auth import create_access_token, get_current_admin, hash_password, verify_password
 from core.database import get_db
-from crud.admin import create as create_admin, count as count_admins
+from crud.admin import (
+    create as create_admin,
+    count as count_admins,
+    get_by_username,
+)
 from schemas.admin import (
     AdminCreate,
     AdminLogin,
