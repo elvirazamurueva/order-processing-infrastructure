@@ -14,6 +14,10 @@ class AnalyticsSummary(BaseModel):
     clicks: int
     form_submits: int
     avg_time_seconds: float
+    # Среднее время пребывания на странице за период (в секундах).
+    avg_time_day_seconds: float
+    avg_time_week_seconds: float
+    avg_time_month_seconds: float
 
 
 class PageStat(BaseModel):

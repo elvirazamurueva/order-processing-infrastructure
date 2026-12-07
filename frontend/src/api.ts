@@ -343,6 +343,9 @@ export interface AnalyticsSummary {
   clicks: number;
   form_submits: number;
   avg_time_seconds: number;
+  avg_time_day_seconds: number;
+  avg_time_week_seconds: number;
+  avg_time_month_seconds: number;
 }
 
 /** Статистика по отдельной странице. */

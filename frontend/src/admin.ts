@@ -634,8 +634,8 @@ async function loadAnalytics(): Promise<void> {
     drawHeatmap(heat.points)
     q<HTMLElement>('#heatmap-hint').textContent =
       heat.total_points > 0
-        ? `Всего кликов на карте: ${heat.total_points}`
-        : 'Пока нет кликов с координатами. Данные появятся после активности посетителей.'
+        ? `Всего событий активности (движение курсора и клики): ${heat.total_points}`
+        : 'Пока нет данных о движении курсора. Они появятся после активности посетителей.'
   } catch (err) {
     if (handleUnauthorized(err)) return
     console.error(err)
@@ -649,6 +649,9 @@ function renderAnalyticsSummary(s: {
   clicks: number
   form_submits: number
   avg_time_seconds: number
+  avg_time_day_seconds: number
+  avg_time_week_seconds: number
+  avg_time_month_seconds: number
   total_events: number
 }): void {
   const cards: Array<[string, string]> = [
@@ -658,6 +661,9 @@ function renderAnalyticsSummary(s: {
     ['Отправки формы', String(s.form_submits)],
     ['Среднее время', `${s.avg_time_seconds} с`],
     ['Всего событий', String(s.total_events)],
+    ['Ср. время за сутки', `${s.avg_time_day_seconds} с`],
+    ['Ср. время за неделю', `${s.avg_time_week_seconds} с`],
+    ['Ср. время за месяц', `${s.avg_time_month_seconds} с`],
   ]
 
   q<HTMLElement>('#analytics-summary').innerHTML = cards

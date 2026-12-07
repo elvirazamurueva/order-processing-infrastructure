@@ -8,8 +8,9 @@
  *  - Не собираются и не отправляются персональные данные посетителя.
  *  - События отправляются только по осмысленным действиям (просмотр страницы,
  *    клик по кнопке, фокус в поле формы, отправка формы, уход со страницы).
- *    Слушатели mousemove/mouseover НЕ используются — отправка не происходит
- *    при каждом движении мыши.
+ *  - Дополнительно фиксируется положение курсора мыши: текущие координаты
+ *    запоминаются при движении мыши, а на сервер отправляются раз в секунду
+ *    (событие cursor_track) — не при каждом движении.
  *  - Все ошибки подавляются: сбой сбора метрик не влияет на работу сайта
  *    и на отправку заявок.
  */
@@ -28,6 +29,7 @@ export type MetricEventType =
   | 'form_focus'
   | 'form_submit'
   | 'click'
+  | 'cursor_track'
 
 /* -------------------------------------------------------------------------- */
 /* Идентификатор сессии                                                        */
@@ -123,11 +125,28 @@ let pageLoadedAt = 0
 /** Защита от повторной отправки time_spent (pagehide + visibilitychange). */
 let timeSpentSent = false
 
+/** Последняя известная позиция курсора в процентах от окна (0–100). */
+let lastCursorX: number | null = null
+let lastCursorY: number | null = null
+/** Таймер ежесекундной отправки положения курсора. */
+let cursorTimer: number | undefined
+
 /** Отправляет время пребывания на странице (page_view → time_spent). */
 function flushTimeSpent(): void {
   if (timeSpentSent || !pageLoadedAt) return
   timeSpentSent = true
   sendMetricBeacon('time_spent', performance.now() - pageLoadedAt)
+}
+
+/**
+ * Останавливает фоновые таймеры сбора метрик (при уходе со страницы).
+ * Вызывается из pagehide/visibilitychange.
+ */
+function stopCursorTracking(): void {
+  if (cursorTimer !== undefined) {
+    window.clearInterval(cursorTimer)
+    cursorTimer = undefined
+  }
 }
 
 /**
@@ -145,6 +164,29 @@ export function initAnalytics(): void {
   window.addEventListener('pagehide', flushTimeSpent)
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') flushTimeSpent()
+  })
+
+  // 2.1. Положение курсора мыши (cursor_track) — раз в секунду, пока
+  //      пользователь на главной странице. Запоминаем последнюю позицию при
+  //      движении мыши, а отправляем не чаще раза в секунду (не на каждый move).
+  document.addEventListener('mousemove', (e: MouseEvent) => {
+    const winW = window.innerWidth || 1
+    const winH = window.innerHeight || 1
+    lastCursorX = Math.max(0, Math.min(100, Math.round((e.clientX / winW) * 100)))
+    lastCursorY = Math.max(0, Math.min(100, Math.round((e.clientY / winH) * 100)))
+  })
+
+  cursorTimer = window.setInterval(() => {
+    // Не отправляем, если вкладка неактивна или позиция ещё неизвестна.
+    if (document.visibilityState !== 'visible') return
+    if (lastCursorX === null || lastCursorY === null) return
+    sendMetric('cursor_track', undefined, lastCursorX, lastCursorY)
+  }, 1000)
+
+  // Останавливаем таймер при уходе со страницы/скрытии вкладки.
+  window.addEventListener('pagehide', stopCursorTracking)
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') stopCursorTracking()
   })
 
   // 3. Клики по кнопкам и ссылкам-CTA (click).
