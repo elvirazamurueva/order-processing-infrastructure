@@ -7,32 +7,32 @@
 | Страница | URL |
 |---|---|
 | Клиентская | `https://zhil-byl-ty.duckdns.org/` |
+|---|---|
 | Админ-панель | `https://zhil-byl-ty.duckdns.org/admin` |
 | Swagger API | `https://zhil-byl-ty.duckdns.org/docs` |
 | Проверка здоровья | `https://zhil-byl-ty.duckdns.org/health` |
-| Docker Registry | `https://zhil-byl-ty.duckdns.org:5000/` |
 
 ## Состав инфраструктуры (`docker-compose.yml`)
 
 | Сервис | Образ | Назначение | Наружу |
 |---|---|---|---|
-| `nginx` | `nginx:1.27-alpine` | Точка входа: Frontend SPA, `/api/` → Backend, `/pgadmin/` → pgAdmin | 80, 443 |
+| `nginx` | `nginx:1.27-alpine` | Точка входа: Frontend SPA, `/api/` → Backend | 80, 443 |
 | `postgres` | `postgres:16-alpine` | База данных (PostgreSQL 16) | ❌ (только внутренняя сеть) |
-| `backend` | `build: ./backend` | FastAPI-приложение, REST API | ❌ (через nginx `/api/`, порт 8001 только на loopback) |
-| `pgadmin` | `dpage/pgadmin4:8` | Веб-админка PostgreSQL через `/pgadmin/` | ❌ (только через nginx) |
-| `registry` | `registry:2` | Локальный реестр образов (htpasswd + HTTPS) | `${REGISTRY_PORT}` (5000) |
+| `backend` | `build: ./backend` | FastAPI-приложение, REST API | ❌ (только внутренняя сеть) |
+| `pgadmin` | `dpage/pgadmin4:8` | Веб-админка PostgreSQL (внутренняя) | ❌ (нет опубликованных портов) |
+| `registry` | `registry:2` | Локальный реестр образов (внутренний) | ❌ (нет опубликованных портов) |
 | `watchtower` | `nickfedor/watchtower:1.24.2` | Автообновление помеченных контейнеров | ❌ |
 | `certbot` | `certbot/certbot:latest` | Выпуск/продление сертификатов Let's Encrypt (профиль `certbot`) | ❌ |
 
 Все сервисы объединены внутренней сетью `app-network`. Секреты — только в `.env`.
 
 ### Сетевая модель
-- Наружу публикуются **только** 80/443 (nginx) и 5000 (registry, нужен для внешнего `docker login`).
-- PostgreSQL, Backend и pgAdmin наружу **не** опубликованы.
-- Сайт и Registry используют **один домен** `${DOMAIN}` на разных портах:
-  - сайт — `https://${DOMAIN}/`
-  - реестр — `https://${DOMAIN}:5000/`
-  TLS-сертификат один: Let's Encrypt выдаёт его для домена, порт в сертификате не участвует.
+- Наружу публикуется **только Nginx**: **443** (единственная точка входа, HTTPS)
+  и **80** (ACME HTTP-01 challenge + редирект на HTTPS).
+- PostgreSQL, Backend, pgAdmin и Registry наружу **не** опубликованы — доступны
+  только внутри Docker-сети `app-network`.
+- Вся публичная точка входа — `https://${DOMAIN}/`. TLS-сертификат Let's Encrypt
+  выдаётся для `${DOMAIN}`.
 
 ## Приложение
 
@@ -215,10 +215,11 @@ openssl rand -hex 32
    ```bash
    cp .env.example .env && nano .env   # заполнить DOMAIN, ACME_EMAIL и пароли
    ```
-   Убедитесь, что DNS A-запись `${DOMAIN}` указывает на IP VPS, а порты 80/443/5000 открыты.
+   Убедитесь, что DNS A-запись `${DOMAIN}` указывает на IP VPS, а порты 80/443 открыты.
 
-2. **Создание файла авторизации Docker Registry**
-   Registry использует htpasswd-авторизацию. Файл создаётся **до** запуска контейнера:
+2. **Файл авторизации Docker Registry (только для внутреннего сервиса)**
+   Registry остаётся в проекте как внутренний сервис и использует htpasswd-авторизацию.
+   Файл создаётся **до** запуска контейнера (иначе registry не стартует):
    ```bash
    mkdir -p auth
    docker run --rm httpd:2.4-alpine htpasswd -Bbn 'ЛОГИН' 'ПАРОЛЬ' > auth/htpasswd
@@ -227,14 +228,7 @@ openssl rand -hex 32
    - `ЛОГИН` и `ПАРОЛЬ` задаются пользователем.
    - `htpasswd` сохраняет в файл хэш пароля (bcrypt), а не пароль в открытом виде.
    - Файл `auth/htpasswd` должен существовать до первого `docker compose up registry`.
-   - Для добавления пользователей после первоначальной настройки используйте скрипт:
-     ```bash
-     bash scripts/create-user.sh
-     ```
-     Он интерактивно запрашивает имя и пароль (ввод пароля скрыт, в аргументы
-     команды он не попадает), добавляет пользователя через контейнер
-     `httpd:2.4-alpine` с bcrypt (`-B`) и обновляет `auth/htpasswd`, сохраняя
-     существующих пользователей. Права на файл устанавливаются `600`.
+   - Registry наружу не публикуется — учётные данные нужны только для внутреннего доступа.
 
 3. **Bootstrap-режим** (Nginx без TLS, чтобы прошёл ACME challenge)
    В `.env`: `NGINX_CONF_PROFILE=bootstrap`. Запустить nginx и БД:
@@ -252,25 +246,23 @@ openssl rand -hex 32
    Никакого ручного копирования или доступа к содержимому volume с хоста не требуется.
 
 5. **Переход в production (HTTPS)**
-   В `.env`: `NGINX_CONF_PROFILE=production`. Пересоздать nginx и поднять registry:
+   В `.env`: `NGINX_CONF_PROFILE=production`. Пересоздать nginx:
    ```bash
-   docker compose up -d --force-recreate nginx registry
+   docker compose up -d --force-recreate nginx
    docker compose up -d watchtower
    ```
 
-6. **Доступ к Registry** (с рабочего компьютера)
-   ```bash
-   docker login ${DOMAIN}:5000                 # логин и пароль — те же, что заданы при создании auth/htpasswd
-   docker tag my-app ${DOMAIN}:5000/my-app:latest
-   docker push ${DOMAIN}:5000/my-app:latest
-   ```
+6. **Доступ к Registry и pgAdmin**
+   Registry и pgAdmin наружу **не публикуются** и из интернета недоступны.
+   Доступ к ним возможен только изнутри Docker-сети `app-network`
+   (`registry:5000`, `pgadmin:80`), например из других контейнеров.
 
 ## Безопасность
 
-- Наружу опубликованы только порты **80/443** (Nginx) и **5000** (Docker Registry).
-- **PostgreSQL** не публикует порт вовсе — доступен только внутри сети `app-network`.
-- **Backend** опубликован только на loopback (`127.0.0.1:8001`) для локальной отладки,
-  внешний доступ — исключительно через Nginx по HTTPS (`/api/`).
+- Наружу опубликован **только порт 443** (Nginx, HTTPS) и **80** (ACME challenge + редирект).
+- **PostgreSQL, Backend, pgAdmin и Registry** не публикуют порты наружу — доступны
+  только внутри Docker-сети `app-network`.
+- **Backend** доступен исключительно через Nginx по HTTPS (`/api/`).
 - Весь трафик сайта — по HTTPS (Let's Encrypt), HTTP редиректит на HTTPS (301).
 - Административные операции защищены JWT; пароли хранятся только как bcrypt-хэши.
 
@@ -301,7 +293,7 @@ openssl rand -hex 32
   17 3 * * * root cd /opt/order-processing && bash /opt/order-processing/scripts/renew-cert.sh >> /var/log/order-processing-cert-renew.log 2>&1
   ```
   Ежедневный запуск в 03:17 по времени сервера. Скрипт проверяет, действительно ли
-  сертификат обновился, и только в этом случае перезагружает Nginx и перезапускает Registry.
+  сертификат обновился, и только в этом случае перезагружает Nginx.
   Настройка cron выполняется вручную на VPS (не клонируется из репозитория автоматически).
   Убедитесь, что порт 80 открыт для работы ACME challenge (HTTP-01) и получения сертификатов.
 

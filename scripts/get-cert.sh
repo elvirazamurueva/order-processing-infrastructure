@@ -5,7 +5,7 @@
 # -----------------------------------------------------------------------------
 # ЗАПУСКАЕТСЯ ВРУЧНУЮ на VPS. Автоматически ничего не выполняется.
 # Сертификаты сохраняются в ./nginx/certs/ — каталог, который bind-смонтирован
-# в контейнеры nginx и registry (см. docker-compose.yml).
+# в контейнер nginx (см. docker-compose.yml).
 #
 # Как это работает:
 #   - Certbot работает ВНУТРИ контейнера certbot (официальный образ
@@ -60,4 +60,4 @@ docker compose run --rm certbot certonly \
 echo
 echo ">> ГОТОВО: ./nginx/certs/fullchain.pem и ./nginx/certs/privkey.pem"
 echo ">> Дальше: в .env установите NGINX_CONF_PROFILE=production и выполните:"
-echo "   docker compose up -d --force-recreate nginx registry"
+echo "   docker compose up -d --force-recreate nginx"

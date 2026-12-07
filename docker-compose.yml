@@ -1,30 +1,30 @@
 # ============================================================================
-# Инфраструктура проекта (подготовка к развёртыванию на VPS)
+# Инфраструктура проекта (сайт обработки заказов)
 # ----------------------------------------------------------------------------
 # Все секреты и адреса берутся из файла .env (см. .env.example).
 # В конфигурационных файлах реальные значения НЕ хранятся.
 #
-# Сетевая модель:
+# Сетевая модель (актуальная):
 #   - Одна общая внутренняя сеть app-network.
-#   - Наружу (на хост/VPS) публикуются ТОЛЬКО:
-#       * 80, 443  — Nginx (точка входа: Frontend, Backend-proxy, pgAdmin);
-#       * 5000     — Registry (нужен для внешнего `docker login`/push по HTTPS).
-#   - PostgreSQL и pgAdmin наружу НЕ публикуются — доступны только внутри сети.
+#   - Наружу (на хост/VPS) публикуется ТОЛЬКО Nginx:
+#       * 443 — единственная точка входа к сайту (HTTPS);
+#       * 80  — только для ACME HTTP-01 challenge и редиректа на HTTPS
+#               (нужен для выпуска и автоматического продления сертификата).
+#   - PostgreSQL и Backend наружу НЕ публикуются — доступны только внутри
+#     сети app-network (backend:8000, postgres:5432).
+#   - Docker Registry и pgAdmin остаются в проекте, но недоступны извне
+#     (нет опубликованных портов; доступны только внутри app-network).
 #
-# Домены:
-#   - Сайт и Registry используют ОДИН домен ${DOMAIN} (например, zhil-byl-ty.duckdns.org).
-#     Отдельный домен/поддомен для Registry НЕ требуется.
-#   - Сайт:     https://${DOMAIN}/        (порт 443)
-#   - Registry: https://${DOMAIN}:${REGISTRY_PORT}/  (порт 5000)
-#   - TLS-сертификат ОДИН на домен (Let's Encrypt выдаёт сертификат для домена,
-#     порт в сертификате не участвует). Его используют и nginx, и registry.
+# Домен:
+#   - Сайт доступен по адресу https://${DOMAIN}/ (порт 443).
+#   - TLS-сертификат Let's Encrypt выпускается и продлевается для ${DOMAIN}.
 #
 # Первый запуск (до получения сертификата):
 #   1) NGINX_CONF_PROFILE=bootstrap  -> Nginx стартует только на HTTP (:80),
 #      без TLS (иначе образ nginx падает на отсутствующем ssl_certificate).
 #   2) ./scripts/get-cert.sh         -> certbot выпускает сертификат через общий
 #      volume certbot_webroot; файлы кладутся в ./nginx/certs/.
-#   3) NGINX_CONF_PROFILE=production -> docker compose up -d --force-recreate nginx registry
+#   3) NGINX_CONF_PROFILE=production -> docker compose up -d --force-recreate nginx
 # ============================================================================
 
 name: vph04-orders-site
@@ -35,7 +35,7 @@ networks:
 
 volumes:
   postgres_data:   # постоянные данные базы PostgreSQL
-  registry_data:   # постоянные данные локального Docker Registry
+  registry_data:   # постоянные данные Docker Registry
   pgadmin_data:    # настройки/серверы pgAdmin
   certbot_webroot: # webroot для HTTP-01 challenge Let's Encrypt (общий volume nginx <-> certbot)
   certbot_data:    # состояние certbot: аккаунт, live-сертификаты, конфиг продления
@@ -43,8 +43,13 @@ volumes:
 services:
 
   # --------------------------------------------------------------------------
-  # Nginx — основной веб-сервер и точка входа.
-  # Раздаёт будущий Frontend, проксирует /api/ на Backend и /pgadmin/ на pgAdmin.
+  # Nginx — единственная точка входа к сайту.
+  # Раздаёт статику Frontend и проксирует /api/ на Backend внутри сети.
+  #
+  # Порты:
+  #   443 — HTTPS-сайт (единственная внешняя точка входа);
+  #   80  — только ACME HTTP-01 challenge и редирект на HTTPS.
+  #         Нужен для выпуска и автоматического продления сертификата.
   #
   # ВАЖНО: первый запуск выполняется в bootstrap-режиме (NGINX_CONF_PROFILE=bootstrap,
   # только HTTP, без TLS). Это позволяет Nginx стартовать до получения сертификата.
@@ -59,8 +64,8 @@ services:
     container_name: vph04-nginx
     restart: unless-stopped
     ports:
-      - "80:80"
-      - "443:443"
+      - "80:80"     # ACME challenge + редирект на HTTPS
+      - "443:443"   # единственная точка входа к сайту (HTTPS)
     environment:
       # Подставляются в шаблон конфигурации при старте контейнера.
       DOMAIN: ${DOMAIN}
@@ -107,8 +112,10 @@ services:
 
   # --------------------------------------------------------------------------
   # pgAdmin — веб-интерфейс для PostgreSQL.
-  # Порт наружу НЕ публикуется — доступ только через Nginx (путь /pgadmin/).
-  # Подключён к той же внутренней сети app-network.
+  # Наружу НЕ публикуется: сервис не публикует порты и не проксируется через
+  # Nginx. Доступен только контейнерам внутри сети app-network по адресу
+  # http://pgadmin:80 (например, для служебных задач).
+  # Данные сохраняются в volume pgadmin_data.
   # --------------------------------------------------------------------------
   pgadmin:
     image: dpage/pgadmin4:8
@@ -119,12 +126,6 @@ services:
       PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD}
       PGADMIN_CONFIG_SERVER_MODE: "True"
       PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
-      # КРИТИЧНО для работы за reverse-proxy по пути /pgadmin/ (см. pgAdmin docs):
-      # Gunicorn-переменная, задающая внешний подпуть приложения. Согласно
-      # документации pgAdmin "Reverse Proxying" именно SCRIPT_NAME управляет
-      # генерацией относительных URL при размещении в подобкаталоге. Значение
-      # должно совпадать с location в Nginx и с заголовком X-Script-Name.
-      SCRIPT_NAME: "/pgadmin"
     volumes:
       - pgadmin_data:/var/lib/pgadmin
     networks:
@@ -137,7 +138,9 @@ services:
   # --------------------------------------------------------------------------
   # Watchtower — автоматическое обновление образов контейнеров.
   # Монтирует docker.sock только на чтение. Обновляет контейнеры, помеченные
-  # лейблом com.centurylinklabs.watchtower.enable=true (см. nginx, pgadmin).
+  # лейблом com.centurylinklabs.watchtower.enable=true (см. nginx).
+  # Backend собирается локально и этим лейблом не помечен, чтобы Watchtower
+  # не пытался обновить его из внешнего реестра.
   #
   # ВЫБОР ОБРАЗА (подтверждено на дату подготовки инфраструктуры):
   #   - Оригинальный проект containrrr/watchtower АРХИВИРОВАН (releases stopped,
@@ -200,21 +203,17 @@ services:
 
   # --------------------------------------------------------------------------
   # Registry — локальный реестр Docker-образов.
-  # Принимает образы, отправляемые с рабочего компьютера (`docker push`).
-  # Авторизация: docker login по htpasswd. Передача ТОЛЬКО по HTTPS (TLS),
-  # открытый HTTP для учётных данных и образов не используется.
-  # Порт ${REGISTRY_PORT} публикуется намеренно — он нужен для внешнего
-  # docker login/push. Домен тот же, что у сайта (${DOMAIN}), но другой порт:
-  # адрес реестра будет https://${DOMAIN}:${REGISTRY_PORT}. Поэтому Registry
-  # использует TLS-сертификат того же домена (каталог ./nginx/certs) —
-  # Let's Encrypt выдаёт сертификат для домена независимо от порта.
+  # Наружу НЕ публикуется: порт НЕ проброшен на хост. Registry доступен только
+  # контейнерам внутри сети app-network по адресу registry:5000.
+  # Используется как внутреннее хранилище образов; внешний docker login/push
+  # с рабочего компьютера не поддерживается (это требование безопасности).
+  # TLS-сертификат домена смонтирован на случай внутреннего HTTPS-доступа.
+  # Данные сохраняются в volume registry_data.
   # --------------------------------------------------------------------------
   registry:
     image: registry:2
     container_name: vph04-registry
     restart: unless-stopped
-    ports:
-      - "${REGISTRY_PORT}:5000"
     environment:
       REGISTRY_AUTH: htpasswd
       REGISTRY_AUTH_HTPASSWD_REALM: "Registry Realm"
@@ -246,11 +245,9 @@ services:
     image: ${DOMAIN}:${REGISTRY_PORT}/backend:latest
     container_name: vph04-backend
     restart: unless-stopped
-    ports:
-      # Публикация ТОЛЬКО на loopback (127.0.0.1) — доступен лишь с самого хоста,
-      # наружу (внешним интерфейсам) порт НЕ открыт. Внутренний порт контейнера
-      # остаётся 8000 (uvicorn). Нужно для локальной разработки/отладки Swagger.
-      - "127.0.0.1:8001:8000"
+    # Порты наружу НЕ публикуются: Backend доступен только внутри сети
+    # app-network по адресу backend:8000, а внешний доступ — исключительно
+    # через Nginx по HTTPS (/api/).
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY}

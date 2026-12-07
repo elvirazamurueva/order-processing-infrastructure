@@ -2,7 +2,8 @@
 # PRODUCTION-конфигурация Nginx (HTTPS).
 # ----------------------------------------------------------------------------
 # Активируется после выпуска сертификата (NGINX_CONF_PROFILE=production).
-# Содержит полный стек: HTTP→HTTPS редирект, Frontend, Backend, pgAdmin, ACME.
+# Содержит полный стек: HTTP→HTTPS редирект, Frontend, Backend, ACME.
+# pgAdmin и Registry наружу НЕ публикуются и через Nginx не проксируются.
 #
 # Подставляются ТОЛЬКО переменные из NGINX_ENVSUBST_FILTER (DOMAIN, TLS_*),
 # runtime-переменные nginx ($host, $uri, $scheme ...) остаются нетронутыми.
@@ -65,7 +66,7 @@ server {
 
     # ---- Backend API: прокси на FastAPI внутри Docker-сети ----
     # Backend доступен по адресу http://backend:8000 только внутри app-network,
-    # наружу его порты не публикуются (кроме loopback :8001 для разработки).
+    # наружу его порты не публикуются.
     #
     # ВАЖНО про префикс /api/: Backend сам объявляет маршруты с /api (см. main.py),
     # поэтому proxy_pass идёт БЕЗ завершающего слэша — путь передаётся целиком
@@ -98,32 +99,5 @@ server {
         proxy_pass http://backend:8000;
         proxy_set_header Host              $host;
         proxy_set_header X-Forwarded-Proto $scheme;
-    }
-
-    # ---- pgAdmin через Nginx (наружу порт pgAdmin не публикуется) ----
-    # Доступ: https://${DOMAIN}/pgadmin/
-    #
-    # Согласно официальной документации pgAdmin "Reverse Proxying":
-    #   1) X-Script-Name: сообщает pgAdmin внешний подпуть для генерации URL.
-    #   2) X-Scheme: сообщает pgAdmin схему (http/https) для генерации
-    #      абсолютных URL и редиректов.
-    #   3) SCRIPT_NAME (в env контейнера): дублирует X-Script-Name для Gunicorn/Flask.
-    #   4) proxy_redirect off: предотвращает автозамену Location заголовков.
-    location /pgadmin/ {
-        proxy_pass http://pgadmin:80/;
-        proxy_set_header Host              $host;
-        proxy_set_header X-Real-IP         $remote_addr;
-        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header X-Forwarded-Host  $host;
-        proxy_set_header X-Scheme          $scheme;
-        proxy_set_header X-Script-Name     /pgadmin;
-        proxy_redirect off;
-        # WebSocket для pgAdmin Query Tool.
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade    $http_upgrade;
-        proxy_set_header Connection "upgrade";
-        # pgAdmin может работать с большими запросами (SQL-выгрузка/загрузка).
-        client_max_body_size 50m;
     }
 }
