@@ -128,25 +128,12 @@ let timeSpentSent = false
 /** Последняя известная позиция курсора в процентах от окна (0–100). */
 let lastCursorX: number | null = null
 let lastCursorY: number | null = null
-/** Таймер ежесекундной отправки положения курсора. */
-let cursorTimer: number | undefined
 
 /** Отправляет время пребывания на странице (page_view → time_spent). */
 function flushTimeSpent(): void {
   if (timeSpentSent || !pageLoadedAt) return
   timeSpentSent = true
   sendMetricBeacon('time_spent', performance.now() - pageLoadedAt)
-}
-
-/**
- * Останавливает фоновые таймеры сбора метрик (при уходе со страницы).
- * Вызывается из pagehide/visibilitychange.
- */
-function stopCursorTracking(): void {
-  if (cursorTimer !== undefined) {
-    window.clearInterval(cursorTimer)
-    cursorTimer = undefined
-  }
 }
 
 /**
@@ -176,18 +163,14 @@ export function initAnalytics(): void {
     lastCursorY = Math.max(0, Math.min(100, Math.round((e.clientY / winH) * 100)))
   })
 
-  cursorTimer = window.setInterval(() => {
-    // Не отправляем, если вкладка неактивна или позиция ещё неизвестна.
+  window.setInterval(() => {
+    // Отправляем только когда вкладка активна (видима) и позиция известна.
+    // Интервал НЕ останавливаем при скрытии вкладки: при возврате на страницу
+    // отправка автоматически возобновится (иначе трекинг умирал бы навсегда).
     if (document.visibilityState !== 'visible') return
     if (lastCursorX === null || lastCursorY === null) return
     sendMetric('cursor_track', undefined, lastCursorX, lastCursorY)
   }, 1000)
-
-  // Останавливаем таймер при уходе со страницы/скрытии вкладки.
-  window.addEventListener('pagehide', stopCursorTracking)
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') stopCursorTracking()
-  })
 
   // 3. Клики по кнопкам и ссылкам-CTA (click).
   //    Ловим только клики по интерактивным элементам, а не любое движение мыши.
