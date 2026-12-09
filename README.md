@@ -1,30 +1,69 @@
 # Инфраструктура и приложение — Обработка заказов
 
-Контейнерная инфраструктура для сайта обработки заказов от покупателей, развёрнутая на VPS.
+Веб-приложение для приёма и обработки заказов от покупателей: публичный сайт с формой
+заявки и административная панель с управлением услугами, заявками и аналитикой поведения
+посетителей. Развёрнуто на VPS в Docker Compose, доступно по HTTPS.
+
+- **Репозиторий:** https://github.com/elvirazamurueva/order-processing-infrastructure
+- **Сайт:** https://zhil-byl-ty.duckdns.org/ (HTTPS, Let's Encrypt)
+
+## Назначение и возможности
+
+- **Клиентская страница** — карточки услуг и форма заявки с расширенными полями.
+- **Админ-панель** — управление услугами и заявками, автоматическая приоритизация,
+  аналитика поведения посетителей (метрики, статистика, тепловая карта).
+- **Аналитика** — сбор кликов, времени пребывания, положения курсора мыши и построение
+  тепловой карты активности.
+
+## Стек технологий
+
+- **Frontend:** Vite + TypeScript + Tailwind CSS v4 (SPA), сборка в `frontend/dist`.
+- **Backend:** FastAPI + SQLAlchemy + Pydantic (Python 3.12), JWT-авторизация.
+- **База данных:** PostgreSQL 16.
+- **Веб-сервер / точка входа:** Nginx (TLS, раздача SPA, проксирование `/api/`).
+- **Инфраструктура:** Docker Compose, Watchtower (автообновление образов),
+  Certbot (Let's Encrypt).
+
+## Архитектура
+
+```
+Браузер ──HTTPS──▶ Nginx (443/80)
+                    ├── статика SPA (frontend/dist)
+                    └── /api/ ──▶ Backend (FastAPI, :8000)
+                                     └── PostgreSQL (:5432)
+```
+Все контейнеры объединены внутренней сетью `app-network`. Наружу опубликован только Nginx.
 
 ## Адрес сайта
 
 | Страница | URL |
 |---|---|
 | Клиентская | `https://zhil-byl-ty.duckdns.org/` |
-|---|---|
 | Админ-панель | `https://zhil-byl-ty.duckdns.org/admin` |
 | Swagger API | `https://zhil-byl-ty.duckdns.org/docs` |
 | Проверка здоровья | `https://zhil-byl-ty.duckdns.org/health` |
 
 ## Состав инфраструктуры (`docker-compose.yml`)
 
-| Сервис | Образ | Назначение | Наружу |
-|---|---|---|---|
-| `nginx` | `nginx:1.27-alpine` | Точка входа: Frontend SPA, `/api/` → Backend | 80, 443 |
-| `postgres` | `postgres:16-alpine` | База данных (PostgreSQL 16) | ❌ (только внутренняя сеть) |
-| `backend` | `build: ./backend` | FastAPI-приложение, REST API | ❌ (только внутренняя сеть) |
-| `pgadmin` | `dpage/pgadmin4:8` | Веб-админка PostgreSQL (внутренняя) | ❌ (нет опубликованных портов) |
-| `registry` | `registry:2` | Локальный реестр образов (внутренний) | ❌ (нет опубликованных портов) |
-| `watchtower` | `nickfedor/watchtower:1.24.2` | Автообновление помеченных контейнеров | ❌ |
-| `certbot` | `certbot/certbot:latest` | Выпуск/продление сертификатов Let's Encrypt (профиль `certbot`) | ❌ |
+| Сервис | Образ | Назначение | Наружу | Статус на VPS |
+|---|---|---|---|---|
+| `nginx` | `nginx:1.27-alpine` | Точка входа: Frontend SPA, `/api/` → Backend | 80, 443 | работает |
+| `postgres` | `postgres:16-alpine` | База данных (PostgreSQL 16) | ❌ (только внутренняя сеть) | работает |
+| `backend` | `build: ./backend` | FastAPI-приложение, REST API | ❌ (только внутренняя сеть) | работает |
+| `pgadmin` | `dpage/pgadmin4:8` | Веб-админка PostgreSQL (внутренняя) | ❌ | остановлен |
+| `registry` | `registry:2` | Локальный реестр образов (внутренний) | ❌ | остановлен |
+| `watchtower` | `nickfedor/watchtower:1.24.2` | Автообновление помеченных контейнеров | ❌ | работает |
+| `certbot` | `certbot/certbot:latest` | Выпуск/продление сертификатов Let's Encrypt (профиль `certbot`) | ❌ | по требованию |
 
 Все сервисы объединены внутренней сетью `app-network`. Секреты — только в `.env`.
+
+### Текущее состояние VPS
+
+- **Работают:** `backend`, `nginx`, `postgres`, `watchtower`.
+- **Остановлены:** `pgAdmin` и `Docker Registry`. Они сохранены в `docker-compose.yml`
+  и не удалены (образы, тома и данные на месте), но контейнеры остановлены и извне
+  недоступны. При необходимости запускаются командой `docker compose up -d pgadmin registry`.
+- Сайт доступен по HTTPS: `https://zhil-byl-ty.duckdns.org/`.
 
 ### Сетевая модель
 - Наружу публикуется **только Nginx**: **443** (единственная точка входа, HTTPS)
@@ -255,7 +294,11 @@ openssl rand -hex 32
    ```
 
 6. **Доступ к Registry и pgAdmin**
-   Registry и pgAdmin наружу **не публикуются** и из интернета недоступны.
+   Registry и pgAdmin сохранены в `docker-compose.yml`, но на текущем VPS **остановлены**
+   и из интернета недоступны. При необходимости запускаются:
+   ```bash
+   docker compose up -d pgadmin registry
+   ```
    Доступ к ним возможен только изнутри Docker-сети `app-network`
    (`registry:5000`, `pgadmin:80`), например из других контейнеров.
 
@@ -281,7 +324,8 @@ openssl rand -hex 32
 9. Вкладка «Аналитика» — карточки сводной статистики и таблица по страницам.
 10. Вкладка «Аналитика» — тепловая карта активности курсора на canvas.
 11. HTTPS в адресной строке (замок) и редирект `http://` → `https://`.
-12. `docker compose ps` на VPS — все сервисы в состоянии `Up` (для отчёта о развёртывании).
+12. `docker compose ps` на VPS — рабочие сервисы (`backend`, `nginx`, `postgres`, `watchtower`)
+    в состоянии `Up`; `pgadmin` и `registry` остановлены (для отчёта о развёртывании).
 
 ## Примечания
 
